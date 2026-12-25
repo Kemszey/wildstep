@@ -309,6 +309,15 @@ export const LAND = {
   waterLevel: -0.13,
 };
 
+// How many pictures a second are drawn. Fewer keep phones cool and save their battery.
+export const PACE = {
+  lively: 60,         // while the map is moved, or something grows, fades or recovers
+  calm: 30,           // while the land is only looked at
+  resting: 20,        // when nobody has touched it for a while
+  livelySeconds: 1.5, // how long it stays lively after a touch, so that the map can coast
+  restsAfter: 120,    // seconds
+};
+
 export const VIEW = {
   size: 13,           // how many tiles fit across the shorter side of the screen
   minZoom: 0.6,        // compared with a view of the whole land

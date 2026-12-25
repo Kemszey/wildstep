@@ -1,7 +1,7 @@
 // Camera, light, and moving around the map.
 import * as THREE from 'three';
 import { MapControls } from '../lib/MapControls.js';
-import { AURORA, COLOURS, SEASONS, SHOW, VIEW } from './settings.js';
+import { AURORA, COLOURS, PACE, SEASONS, SHOW, VIEW } from './settings.js';
 import { LIFE } from './materials.js';
 import { daylight, sunAt } from './sun.js';
 import { homeLife } from './habits.js';
@@ -202,13 +202,32 @@ export function createScene(canvas) {
 
   const isNight = () => plain.day < 0.35;
 
-  // `tick` runs before every picture and says whether shadows need redrawing.
+  // Drawing the whole land is hard work, so it is only done often while that can be seen.
+  let used = performance.now(); // when somebody last did something
+  let busy = false; // whether the land itself is changing
+  for (const name of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown']) {
+    window.addEventListener(name, (event) => {
+      if (name !== 'pointermove' || event.buttons) used = performance.now(); // not for a mouse passing by
+    }, { passive: true, capture: true });
+  }
+  function paceAt(now) {
+    const idle = (now - used) / 1000;
+    if (busy || glide || idle < PACE.livelySeconds) return PACE.lively;
+    return idle < PACE.restsAfter ? PACE.calm : PACE.resting;
+  }
+
+  // `tick` runs before every picture and says whether the land is changing, so that shadows need redrawing.
   function start(tick) {
     const calm = prefersCalm();
+    let last = -Infinity;
     renderer.setAnimationLoop(() => {
       const now = performance.now();
+      // Screens keep a rhythm of their own, so a picture may come a little early.
+      if (now - last < 1000 / paceAt(now) - 5) return;
+      last = now;
       if (!calm) LIFE.time.value = (now / 1000) % 3600;
-      if (tick(now)) redrawShadows();
+      busy = tick(now);
+      if (busy) redrawShadows();
       updateGlide(now);
       controls.update();
       renderer.render(scene, camera);
