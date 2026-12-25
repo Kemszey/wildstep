@@ -313,6 +313,7 @@ export const VIEW = {
   size: 13,           // how many tiles fit across the shorter side of the screen
   minZoom: 0.6,        // compared with a view of the whole land
   maxZoom: 4,
+  fingerSpeed: 1.25,  // how far the land moves for each bit a finger moves; 1 sticks to the finger
   panMargin: 2,        // how far past the edge you can drag, in tiles
   furthestHome: 0.4,   // how far out the recentre button zooms for big lands
   glideSeconds: 0.8,

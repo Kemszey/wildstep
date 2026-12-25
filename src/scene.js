@@ -46,6 +46,12 @@ export function createScene(canvas) {
   controls.zoomToCursor = true;
   controls.maxZoom = VIEW.maxZoom;
   controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+  // Only for fingers: a mouse holds on to the land by itself. We look down at a slant, so the
+  // ground has to move further to go as far up or down the screen as it does sideways.
+  controls.panSpeed = VIEW.fingerSpeed;
+  const slant = CAMERA_OFFSET.y / CAMERA_OFFSET.length();
+  const panUp = controls._panUp.bind(controls);
+  controls._panUp = (distance, matrix) => panUp(distance / slant, matrix);
 
   function resize() {
     const width = window.innerWidth;
