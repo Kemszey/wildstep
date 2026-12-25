@@ -1,0 +1,8 @@
+# These stay on this computer and are never put online.
+.claude/
+CLAUDE.md
+WildstepGDD.md
+
+# Files that Windows makes by itself
+Thumbs.db
+desktop.ini

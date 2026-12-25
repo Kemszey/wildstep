@@ -1,0 +1,107 @@
+// Starts the app and connects the parts.
+import { createLand } from './land.js';
+import { createScene, prefersCalm } from './scene.js';
+import { clearedToday, landToday } from './rules.js';
+import { createClock } from './clock.js';
+import { createStore, REAL_SAVE, TEST_SAVE } from './save.js';
+import { auroraAt, weatherAt } from './forecast.js';
+import { createAurora } from './aurora.js';
+import { createWeather } from './weather.js';
+import { seasonName, yearAt } from './seasons.js';
+import { setUpEntry } from './entry.js';
+import { setUpTestPanel } from './testpanel.js';
+
+function stopWith(text, error) {
+  console.error(error);
+  const message = document.getElementById('message');
+  message.textContent = text;
+  message.hidden = false;
+}
+
+// Adding ?test to the address uses a separate save and a pretend date.
+const testing = new URLSearchParams(location.search).has('test');
+const clock = createClock();
+
+let store;
+let save;
+try {
+  store = createStore(testing ? TEST_SAVE : REAL_SAVE);
+  save = store.read();
+} catch (error) {
+  stopWith('Wildstep could not read your saved progress. It has not been changed or deleted.', error);
+}
+
+// Draws the land and keeps it up to date. Returns a function that shows a save.
+function setUpMap(panel) {
+  const view = createScene(document.getElementById('map'));
+  const land = createLand(view.scene, save.seed, save.nature);
+  const weather = createWeather(view, { calm: prefersCalm(), onThunder: land.startle });
+  const aurora = createAurora(view.scene, view.refreshMood);
+  let shown = null;
+  let latestSave = save;
+  let lively = 1; // the share of the land that is not overgrown
+
+  // Time, season and weather. The buttons of the test panel come first, or else it
+  // is what the seed, the steps and chance bring.
+  function setSky(quick = false) {
+    const now = clock.now();
+    const year = panel?.season() ?? yearAt(latestSave, clock.today(), now.getHours());
+    view.setTime(now, year);
+    const own = quick ? { kind: 'clear', strength: 0 } : weatherAt(latestSave, clock.today(), now.getHours(), seasonName(year));
+    weather.set(panel?.weather() ?? own, { year, lively }, shown === null);
+    aurora.set(!quick && (panel?.aurora() ?? auroraAt(latestSave, clock.today(), now.getHours())), shown === null);
+  }
+
+  // `quick` is for time-lapses: no growth animation, and the whole land in view.
+  function show(latest, quick = false) {
+    latestSave = latest;
+    const things = landToday(latest, clock.today());
+    lively = things.filter(({ stage }) => stage === 'healthy' || stage === 'dim').length / Math.max(1, things.length);
+    setSky(quick);
+    const cleared = clearedToday(latest, clock.today());
+    const summary = JSON.stringify([cleared, things.map(({ date, spots, tiles, size, stage, anomaly }) => [date, spots, tiles, size, stage, anomaly])]);
+    if (summary === shown) return;
+    const first = shown === null;
+    shown = summary;
+    const newGrowth = land.update(things, cleared, !first && !quick && !prefersCalm());
+    weather.fitTo(land.landscape());
+    aurora.fitTo(land.landscape());
+    view.fitTo(land.radius());
+    if (first) view.startAtHome();
+    if (quick) view.showWhole();
+    else if (newGrowth) view.lookAt(newGrowth);
+  }
+
+  show(save);
+  document.getElementById('recentre').addEventListener('click', view.recentre);
+  setInterval(() => {
+    setSky(panel?.isPlaying());
+  }, 30000);
+  let before = performance.now();
+  view.start((now) => {
+    const seconds = Math.min(0.1, (now - before) / 1000); // no leaps after a pause
+    before = now;
+    weather.tick(seconds);
+    aurora.tick(seconds);
+    if (!prefersCalm()) land.live(seconds, view.isNight());
+    return land.tick(now);
+  });
+  return show;
+}
+
+if (save) {
+  // The panel sets the pretend date, so it comes before the first drawing.
+  const panel = testing ? setUpTestPanel({ store, clock }) : null;
+  let showLand = () => {};
+  try {
+    showLand = setUpMap(panel);
+  } catch (error) {
+    stopWith('Wildstep could not draw the land in this browser. Try updating it, or use another one.', error);
+  }
+
+  const entry = setUpEntry({ store, clock, onChange(latest) {
+    showLand(latest, panel?.isPlaying());
+    panel?.show(latest);
+  } });
+  panel?.connect(entry.refresh);
+}

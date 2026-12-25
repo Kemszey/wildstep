@@ -1,0 +1,235 @@
+// The rules of growth and decay. No drawing and no saving happens here:
+// every function takes a save and returns an answer or a new save.
+//
+// A save looks like this:
+//   version, seed
+//   nature         the character of the land, see nature.js
+//   entries        every day's steps, and what that day grew (or null)
+//   land           what has grown, up to the last finished day, oldest first
+//   cleared        tiles of older land that was lost; bare, and free to grow on again
+//   closedThrough  the last finished day; those days never change again
+//   missed         days in a row without an entry that counts
+//
+// Days are written as text, such as '2026-12-24'.
+import { DECAY, GROWTH, STEPS } from './settings.js';
+import { groundKeys, landUnder, placeGrowth, randomAt } from './world.js';
+import { anomaliesOn, placeAnomaly } from './anomalies.js';
+import { chancesIn, natureOf, natureOn } from './nature.js';
+import { planRiver } from './rivers.js';
+import { courseOf } from './rift.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function dayNumber(day) {
+  const [year, month, date] = day.split('-').map(Number);
+  return Math.round(Date.UTC(year, month - 1, date) / DAY_MS);
+}
+
+export function addDays(day, count) {
+  return new Date((dayNumber(day) + count) * DAY_MS).toISOString().slice(0, 10);
+}
+
+export function newSave(seed, nature = natureOf(seed)) {
+  return { version: 5, seed, nature, closedThrough: null, missed: 0, entries: [], land: [], cleared: [] };
+}
+
+// Reads what was typed: "6200", "6 200", "6,200" and "6.200" all mean 6200.
+// Gives null if it is not a whole number.
+export function parseSteps(text) {
+  const typed = text.trim();
+  if (!/^(\d+|\d{1,3}([\s.,']\d{3})+)$/.test(typed)) return null;
+  return Number(typed.replace(/\D/g, ''));
+}
+
+const countingBefore = (save, day) => save.entries.filter((e) => e.date < day && e.growth);
+
+export function usualSteps(save, day) {
+  const recent = countingBefore(save, day).slice(-STEPS.usualEntries);
+  if (recent.length === 0) return STEPS.usualMinimum;
+  const average = recent.reduce((sum, e) => sum + e.steps, 0) / recent.length;
+  return Math.max(STEPS.usualMinimum, average);
+}
+
+export function isUnusuallyHigh(save, day, steps) {
+  if (steps > STEPS.highAlways) return true;
+  return countingBefore(save, day).length >= STEPS.highNeedsEntries
+    && steps > usualSteps(save, day) * STEPS.highShare;
+}
+
+// The kind depends only on the seed and the day, never on the steps.
+function pickKind(seed, day, nature) {
+  const kinds = Object.entries(chancesIn(nature));
+  const total = kinds.reduce((sum, [, chance]) => sum + chance, 0);
+  let left = randomAt(seed, dayNumber(day), 0, 100) * total;
+  for (const [kind, chance] of kinds) {
+    left -= chance;
+    if (left < 0) return kind;
+  }
+  return kinds[0][0];
+}
+
+// After too many missed days nothing can be repaired. The ruins stay until the
+// next walk, which clears them. The land itself is kept, bare, to grow on again.
+function startingPoint({ land, cleared, missed }) {
+  if (missed < DECAY.lostAfter) return { land, cleared };
+  const tiles = new Map([...cleared, ...land.flatMap((thing) => thing.tiles)].map((tile) => [String(tile), tile]));
+  return { land: [], cleared: [...tiles.values()] };
+}
+
+function growthFor(save, day, steps) {
+  if (steps === 0) return null;
+  const first = countingBefore(save, day).length === 0;
+  const usual = usualSteps(save, day);
+  if (!first && steps < usual * STEPS.smallShare) return null;
+
+  const already = save.entries.find((e) => e.date === day)?.growth;
+  const size = Math.min(GROWTH.largest, Math.max(first ? 1 : GROWTH.smallest, steps / usual));
+  // An empty land begins with a campfire.
+  const { land, cleared } = startingPoint(save);
+  const nature = natureOn(save.nature, day);
+  const kind = already?.kind ?? (land.length === 0 ? GROWTH.firstKind : pickKind(save.seed, day, nature));
+  return placeGrowth(save.seed, land, cleared, dayNumber(day), {
+    plan: already?.plan,
+    kind,
+    size: Math.round(size * 100) / 100,
+  }, nature);
+}
+
+// Brings an older save up to date without losing anything.
+export function upgrade(save) {
+  let result = save;
+  if (result.version === 1) {
+    // These had no places yet. Everything gets one, in order.
+    const { seed, closedThrough } = result;
+    const land = [];
+    for (const thing of result.land) land.push(finished(placeGrowth(seed, land, [], dayNumber(thing.date), thing)));
+    const entries = result.entries.map((entry) => (entry.growth && entry.date > closedThrough
+      ? { ...entry, growth: placeGrowth(seed, land, [], dayNumber(entry.date), entry.growth) }
+      : entry));
+    result = { ...result, version: 2, land, entries };
+  }
+  if (result.version === 2) result = { ...result, version: 3, cleared: [] };
+  if (result.version === 3) {
+    // The land gets a character, but whatever has grown already stays as it is.
+    const last = result.entries.filter((entry) => entry.growth).map((entry) => entry.date).sort().at(-1);
+    result = { ...result, version: 4, nature: { ...natureOf(result.seed), ...(last && { since: addDays(last, 1) }) } };
+  }
+  if (result.version === 4) {
+    // It gets a river too, on ground that is still empty, so that nothing has to move.
+    const { seed, nature, land, cleared, entries } = result;
+    const tiles = [...cleared, ...[...land, ...entries.map((entry) => entry.growth)].flatMap((growth) => [
+      ...(growth?.tiles ?? []), ...(growth?.plan?.raise ?? []), ...(growth?.plan?.spots ?? []), ...(growth?.plan?.anomaly?.tiles ?? [])])];
+    const farthest = tiles.reduce((most, [x, z]) => Math.max(most, Math.hypot(x, z)), 0);
+    result = { ...result, version: 5, nature: nature && { ...nature, river: planRiver(seed, farthest), rift: null } }; // only new lands can have a rift
+  }
+  return result;
+}
+
+// Once a day is over its size is final, so the plan is no longer needed.
+function finished({ plan, ...growth }) {
+  return growth;
+}
+
+// How many days of neglect it takes this thing to reach a stage.
+// `position` counts from the oldest thing, which is 0.
+function daysUntil(stage, position, count) {
+  const age = count > 1 ? (count - 1 - position) / (count - 1) : 0; // newest 0, oldest 1
+  const spread = Math.min(1, (count - 1) / DECAY.fullSpread);
+  return Math.ceil(stage.newest + (stage.oldest - stage.newest) * age * spread);
+}
+
+// Which stage a thing looks like now: -1 is healthy, then 0, 1, 2 for DECAY.stages.
+const stageIndex = (neglect, position, count) =>
+  DECAY.stages.findLastIndex((stage) => neglect >= daysUntil(stage, position, count));
+
+// A walking day moves everything back by one visible stage and adds the new growth.
+function afterWalking(save, entry) {
+  const { land, cleared } = startingPoint(save);
+  const repaired = land.map((thing, i) => {
+    const better = stageIndex(thing.neglect, i, land.length) - 1;
+    const neglect = better < 0 ? 0 : daysUntil(DECAY.stages[better], i, land.length + 1);
+    return { ...thing, neglect };
+  });
+  return { land: [...repaired, { ...finished(entry.growth), date: entry.date, neglect: 0 }], cleared };
+}
+
+function closeDay(save, day) {
+  const entry = save.entries.find((e) => e.date === day);
+  if (entry?.growth) {
+    // The land now holds the details, so the entry keeps only a summary.
+    const { kind, size } = entry.growth;
+    const entries = save.entries.map((e) => (e === entry ? { ...e, growth: { kind, size } } : e));
+    return { ...save, entries, closedThrough: day, missed: 0, ...afterWalking(save, entry) };
+  }
+  const land = save.land.map((thing) => ({ ...thing, neglect: thing.neglect + 1 }));
+  return { ...save, closedThrough: day, missed: save.missed + 1, land };
+}
+
+// Finishes every day before today. Today itself stays open.
+export function advanceTo(save, today) {
+  let result = save;
+  while (result.closedThrough && result.closedThrough < addDays(today, -1)) {
+    result = closeDay(result, addDays(result.closedThrough, 1));
+  }
+  return result;
+}
+
+export const isLocked = (save, day) => save.closedThrough !== null && day <= save.closedThrough;
+
+// Types in, or changes, today's steps.
+export function enterSteps(save, today, steps) {
+  if (isLocked(save, today)) throw new Error('This day is locked.');
+  if (!Number.isInteger(steps) || steps < 0 || steps > STEPS.most) throw new Error('Not a possible number of steps.');
+  const current = advanceTo(save, today);
+  const entry = { date: today, steps, growth: growthFor(current, today, steps) };
+  return {
+    ...current,
+    closedThrough: current.closedThrough ?? addDays(today, -1),
+    entries: [...current.entries.filter((e) => e.date !== today), entry],
+  };
+}
+
+// The save as it stands today, including today's entry if there is one.
+function stateToday(save, today) {
+  const current = advanceTo(save, today);
+  const entry = current.entries.find((e) => e.date === today);
+  return entry?.growth && !isLocked(current, today) ? { ...afterWalking(current, entry), missed: 0 } : current;
+}
+
+// For test mode: adds an anomaly to the newest day that has none. Gives null if
+// nothing has grown yet, or if there is no room.
+export function addAnomaly(save, today, kind) {
+  const { land } = stateToday(save, today);
+  const thing = land.findLast(({ anomaly }) => !anomaly);
+  if (!thing) return null;
+  const luck = dayNumber(thing.date) + anomaliesOn(land).length * 1000;
+  const ground = groundKeys(save.seed, land);
+  const anomaly = placeAnomaly(save.seed, land, ground, luck, kind, land.at(-1).spots[0], [], courseOf(save.nature));
+  if (!anomaly) return null;
+  const current = advanceTo(save, today);
+  const tiles = [...thing.tiles, ...landUnder(anomaly, ground, courseOf(save.nature))];
+  return {
+    ...current,
+    land: current.land.map((other) => (other.date === thing.date ? { ...other, anomaly, tiles } : other)),
+    entries: current.entries.map((entry) => (entry.date === thing.date && !isLocked(current, entry.date)
+      ? { ...entry, growth: { ...entry.growth, anomaly, tiles, plan: { ...entry.growth.plan, anomaly: { ...anomaly, needs: 0 } } } } : entry)),
+  };
+}
+
+// Everything that has grown, oldest first, and the stage each thing is in.
+export function landToday(save, today) {
+  const { land } = stateToday(save, today);
+  return land.map((thing, i) => ({
+    ...thing,
+    stage: DECAY.stages[stageIndex(thing.neglect, i, land.length)]?.name ?? 'healthy',
+  }));
+}
+
+// Bare tiles left from land that was lost.
+export const clearedToday = (save, today) => stateToday(save, today).cleared;
+
+// Whether the next walk will start afresh instead of repairing.
+export const isLost = (save, today) => {
+  const { missed, land } = stateToday(save, today);
+  return land.length > 0 && missed >= DECAY.lostAfter;
+};

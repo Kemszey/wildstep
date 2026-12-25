@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wildstep tests</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">
+    { "imports": { "three": "./lib/three.module.js" } }
+  </script>
+  <style>
+    body { margin: 30px auto; padding: 0 20px; max-width: 760px; font: 18px/1.5 system-ui, sans-serif; background: #12171c; color: #fff; }
+    ul { padding: 0; list-style: none; }
+    .pass::before { content: "✓ Pass  "; color: #9be27a; font-weight: 700; }
+    .fail::before { content: "✗ FAIL  "; color: #ff9b8a; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1 id="summary">Tests did not run. Open this page through start.bat.</h1>
+  <ul id="results"></ul>
+  <script type="module" src="src/tests.js"></script>
+</body>
+</html>

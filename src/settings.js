@@ -1,0 +1,417 @@
+// Every value we may want to tune lives here.
+
+export const STEPS = {
+  usualEntries: 14,        // "usual" is the average of this many entries that count
+  usualMinimum: 2000,
+  smallShare: 0.3,         // below this share of usual, an entry does not count
+  highShare: 3,            // above this many times usual, ask "is this right?"
+  highNeedsEntries: 3,     // ...but only once there is some history to compare with
+  highAlways: 40000,       // above this, always ask
+  most: 200000,            // above this, it must be a typing mistake
+};
+
+export const GROWTH = {
+  // How likely each kind is, compared with the others.
+  chances: { trees: 3, settlement: 3, water: 2, hill: 2 },
+  firstKind: 'settlement', // the first entry lights the campfire
+  smallest: 0.3,           // size 1 is a usual day
+  largest: 3,
+  // How many tiles a thing covers: fixed + perSize x size.
+  tiles: {
+    trees: { fixed: 2, perSize: 3 },
+    water: { fixed: 1, perSize: 2 },   // plus a shore all the way round
+    hill: { fixed: 3, perSize: 5 },
+    settlement: { fixed: 1, perSize: 3 }, // new meadow beside the houses
+    field: { fixed: 2, perSize: 3 },
+    mountain: { fixed: 4, perSize: 6 },
+    oldwood: { fixed: 5, perSize: 4 },
+    marsh: { fixed: 2, perSize: 4 },
+    meadow: { fixed: 3, perSize: 5 },
+    farm: { fixed: 4, perSize: 8 },    // the house, and the fields around it
+  },
+  // Water mostly makes existing lakes bigger. A new pond only starts while there
+  // are few of them: this many, plus one more each time the land grows this much.
+  lakesAtFirst: 2,
+  tilesPerLake: 400,
+  lakesApart: 10,          // how far from other water a new pond tries to start
+  lakesJoinWithin: 9,      // lakes this close grow towards each other
+  lakeLarge: 45,           // from this many tiles, other lakes get their turn first
+  // Settlements work like lakes: few of them, growing towards each other. Places
+  // that meet become one, and that is how a town becomes a city.
+  settlementsAtFirst: 1,
+  tilesPerSettlement: 330, // one more settlement each time the land grows this much
+  settlementsMost: 6,
+  settlementsApart: 12,    // how far from the others a new one tries to start
+  townsJoinWithin: 14,     // places this close grow towards each other
+  largestFirst: 0.2,      // how much the largest place is preferred, from 0 to 1
+  // Buildings needed to become a village, a town and a city.
+  townSizes: [7, 34, 100],
+  citiesMost: 2,
+  cityLarge: 150,          // from this many buildings, other places get their turn first
+  // Roads link places that have houses, one stretch at a time, and never cross water.
+  // Compared with 1 for grass: higher means a longer way round.
+  roadCosts: { trees: 4.5, hill: 6, oldwood: 7, mountain: 14, marsh: 6, meadow: 1.5 },
+  // Mountains and giant woods gather: one grows until it is large before the next begins,
+  // and there is room for one more each time the land grows by `per` tiles.
+  gather: { mountain: { large: 120, per: 900 }, oldwood: { large: 90, per: 1100 } },
+  roadLongest: 90,         // a place that is harder to reach than this gets no road
+  // Fields come with a settlement's growth, on plain grass near the houses.
+  fieldChance: 0.75,
+  fieldsPerBuilding: 1.3,
+  fieldsMost: 90,          // tiles of field around one place
+  fieldReach: 7,           // how far from the houses
+  villageRadius: 4.3,      // lakes stay out of this circle
+  newVillageTiles: 12,
+};
+
+// Every land has a river, which the seed plans at the start: see rivers.js. Changing these
+// only changes rivers that have not been planned yet.
+export const RIVERS = {
+  common: ['brook', 'river', 'river', 'broad'],
+  sizes: { brook: 0.95, river: 1.25, broad: 1.7 }, // half the width, in tiles
+  names: { brook: 'narrow', river: 'middle-sized', broad: 'broad' },
+  bends: [0.6, 1.25],      // how much it winds
+  away: [8.5, 12.5],       // how far from the first campfire it passes
+  slant: 0.95,             // how far it may turn away from straight down the screen; 1.57 is level
+  closesWithin: 6,         // parts of a river this close to each other are joined up
+  second: 0.4,             // the share of lands where another one meets it
+  lakesJoinWithin: 6,      // lakes this close grow towards it
+};
+
+// Some new lands have a rift, which the seed plans at the start: see rift.js.
+export const RIFT = {
+  share: 0.25,             // the share of new lands that have one
+  half: [1.8, 2.5],        // half its width in the middle, in tiles
+  long: [22, 34],
+  away: [12, 16],          // from the first campfire to its middle
+  clear: 8.5,              // no part of it comes closer than this
+  tilt: 35,                // degrees it may turn away from level, either way, as we see it on the screen
+  view: 8,                 // no mountains or giant woods this close in front of it
+  closesWithin: 6,         // parts of it this close to each other are joined up
+  deep: 4.1,               // the wall we look at, when it lies level; deeper when it is turned
+  deepNear: 1.4,           // the other one, which cannot be seen
+};
+
+// Curtains of light that rise out of the rift, on some clear nights.
+export const AURORA = {
+  chance: 0.35,            // of nights
+  comes: 9,                // seconds to appear and to fade
+  height: 9,
+  hush: 0.34,              // how much darker the rest of the night gets, so that it stands out
+  bright: 0.72,            // low enough to see through, also where curtains overlap
+  landLight: 0.42,         // how much it lights the land close by
+};
+
+// Roads cross a river, or a narrow part of a lake, on a bridge.
+export const BRIDGES = {
+  longest: 6,              // tiles of water
+  longestRift: 10,         // tiles of rift
+  cost: 5,                 // compared with 1 for a tile of grass
+  costPerTile: 2.5,
+  apart: 5,                // no other bridge this close, unless the road is already there
+  halfTown: 3,             // buildings a town needs on both sides to build one of its own
+};
+
+// The character of a land: see nature.js. What is chosen is saved with the land, so
+// anything may be added to these lists, but nothing in them renamed or removed.
+export const NATURE = {
+  // How likely each kind of growth is in every land, and what its leanings add.
+  chances: { settlement: 5.4, trees: 2, water: 1.2, hill: 0.9, meadow: 1, mountain: 0.2, marsh: 0.3, oldwood: 0.4, farm: 0.5 },
+  secondShare: 0.35,       // how much the second leaning counts, compared with the main one
+  leans: {
+    lakes: { name: 'Lakes', more: { water: 4, marsh: 1.6 }, growth: { tilesPerLake: 330, lakeLarge: 220, lakesJoinWithin: 12 } },
+    mountains: { name: 'Mountains', more: { mountain: 4.6, hill: 0.6 }, growth: { tilesPerLake: 900, tilesPerSettlement: 420, gather: { mountain: { large: 320, per: 500 }, oldwood: { large: 90, per: 1100 } } } },
+    forest: { name: 'Forest', more: { trees: 3, oldwood: 2.6 }, growth: { tilesPerLake: 700, gather: { mountain: { large: 120, per: 900 }, oldwood: { large: 260, per: 700 } } } },
+    farmland: { name: 'Farmland', more: { farm: 3.2, meadow: 1.8, settlement: 0.6 }, growth: { tilesPerLake: 900, tilesPerSettlement: 280 } },
+  },
+  // Each of these gathers on one side of the land: woods, mountains, and water.
+  // Low hills stay out of it, because they would break up the mountains.
+  regions: { trees: 0, oldwood: 0, mountain: 1, water: 2, marsh: 2 },
+  regionReach: 0.7,        // how far out that is: 1 is the edge
+  strays: 0.22,            // the share that grows somewhere else
+  mountainHeight: 8,     // how high the very widest mountains could get
+};
+
+// The trees of a land. Repeats are more common.
+export const WOODS = {
+  mixed: ['pine', 'pine', 'round', 'birch'],
+  spruce: ['spruce', 'spruce', 'spruce', 'birch'],
+  oak: ['oak', 'oak', 'round', 'birch'],
+  birch: ['birch', 'birch', 'birch', 'pine'],
+  poplar: ['poplar', 'poplar', 'oak', 'round'],
+  larch: ['larch', 'larch', 'spruce', 'larch'],
+};
+
+// What the meadows of a land are full of.
+export const BLOOMS = {
+  heather: { model: 'heather', colour: 0xb77fc4 },
+  lupins: { model: 'cosmos', colour: 0x9a86f0 },
+  fireweed: { model: 'cosmos', colour: 0xf078b4 },
+  daisies: { model: 'daisy', colour: 0xffffff },
+  buttercups: { model: 'daisy', colour: 0xffd63a },
+  cornflowers: { model: 'daisy', colour: 0x4d78ee },
+};
+
+// The small flowers all over a land in summer.
+export const SUMMER_FLOWERS = {
+  poppies: [0xe23d2c, 0xe23d2c, 0xd8322a, 0x4f6fe0],
+  bluebells: [0x4f6fe0, 0x5c7cf0, 0x6a5fd8, 0xffffff],
+  marguerites: [0xffffff, 0xffffff, 0xfff3c0, 0xffd63a],
+  mallows: [0xe86fae, 0xd95a9c, 0xf2a0cb, 0xffffff],
+  marigolds: [0xf59a23, 0xf5b52e, 0xe8802a, 0xffd63a],
+};
+
+// Some things are drawn as something else than they first were. Saves keep the old name.
+export const NEW_NAMES = { lavender: 'tulips', lupins: 'purple cosmos', fireweed: 'pink cosmos' };
+
+export const CROP_NAMES = ['wheat', 'rye', 'rape', 'cabbage', 'orchard', 'hay', 'pasture', 'lavender', 'vines', 'sunflowers', 'pumpkins', 'flax'];
+
+export const SHOW = {
+  liftSeconds: 1.6,        // a mountain rising higher as it grows wider
+  glideSeconds: 1,         // the view moves to the new growth
+  riseSeconds: 0.7,        // one tile rising
+  popSeconds: 0.6,         // one tree or house popping up
+  risingFor: 1.4,          // all the tiles together
+  poppingFor: 2.4,         // all the trees and houses together
+  roadFor: 2,              // a new road being laid, from one end to the other
+  // Recovery, the "circle of life". After a small repair it is gentler.
+  waveSeconds: 3,          // crossing the whole land
+  frontSeconds: 0.45,      // how long the edge takes to pass one place
+  frontWidth: 1.3,         // ...but the edge is never narrower than this, in tiles
+  frontLift: 0.32,         // how high the ground swells under the edge
+  frontGlow: 0.85,         // how brightly the edge shines
+  sparksPerTile: 2.5,
+  sparksMost: 600,
+  sparkSeconds: 1.8,       // one spark rising and fading
+  fadeSeconds: 5,          // decay: all the patches together, newest first
+  patchFadeSeconds: 1.2,   // decay: one patch fading
+  patchGapSeconds: 0.5,    // decay: the longest wait before the next patch
+  zoom: 1.5,
+};
+
+// Test mode: how long the time-lapses take.
+export const PLAY = {
+  month: { days: 30, seconds: 10 },
+  year: { days: 365, seconds: 45 },
+};
+
+// Life in the houses, as [hour, share]. 0.5 means about half of them.
+export const HOMES = {
+  windows: [[0, 0.16], [2, 0.06], [5, 0.08], [7, 0.4], [9, 0.2], [15, 0.25], [17, 0.45], [20, 0.55], [22, 0.42], [24, 0.16]],
+  fires: [[0, 0.2], [5, 0.2], [7, 0.75], [9, 0.45], [15, 0.45], [18, 1], [21, 0.9], [24, 0.2]],
+  summerFires: 0.2,        // the largest share of chimneys that smoke in summer
+  winterFires: 0.6,        // ...and in winter
+  windowChanges: 20,       // about how many times an hour a window may change
+  fireChanges: 12,
+};
+
+// Cows and sheep. Seconds are [shortest, longest].
+export const ANIMALS = {
+  speed: { cow: 0.15, sheep: 0.2 }, // tiles in a second
+  seconds: { graze: [3, 8], look: [1.5, 4], lie: [20, 50], walk: [0, 0] },
+};
+
+// Seasons go round by themselves, counted from the first walk.
+export const SEASONS = {
+  days: 14,                // how long each one lasts
+  arrival: 0.3,            // the share of a season in which trees change one after another
+  snowLies: 0.85,          // how much snow covers the land in winter, between snowfalls
+  // `chance` of rain, snow or thunder in any 3 hours on a usual day; `cold` is the chance
+  // that it is snow, `thunder` that rain is a thunderstorm, and `rougher` adds strength.
+  weather: {
+    spring: { chance: 0.36, cold: 0.06, thunder: 0.14, rougher: 0 },
+    summer: { chance: 0.26, cold: 0, thunder: 0.42, rougher: 0 },
+    autumn: { chance: 0.46, cold: 0.05, thunder: 0.12, rougher: 0.18 },
+    winter: { chance: 0.42, cold: 0.9, thunder: 0.02, rougher: 0.05 },
+  },
+  // The colour of sunlight, as red, green and blue.
+  light: [[0.98, 1, 1], [1.08, 1, 0.84], [1.07, 0.95, 0.8], [0.9, 0.97, 1.1]],
+};
+
+// Tiny lights on summer nights.
+export const FIREFLIES = {
+  size: 0.13,              // across, halo included, where a tile is 1
+  leastPixels: 3.5,        // never smaller or larger on the screen than this
+  mostPixels: 11,
+  cosyTile: 3.2,           // how many live on a tile by the water or the edge of a wood
+  openTile: 0.8,           // and in other places
+};
+
+export const WEATHER = {
+  hours: 3,                // the weather may change this often
+  // How likely each kind is depends on the season: see SEASONS.
+  coldDays: 3,             // cold comes for this many days at a time
+  drabAfter: 7,            // after this many missed days there is only thin rain or snow
+  // Seconds to come and to go.
+  changeSeconds: { cover: [14, 10], wet: [5, 14], other: [4, 4] },
+  boltGap: [2, 7],         // seconds between bolts in the heaviest storm
+  // From the calmest to the wildest weather. Speed is in tiles a second, straight
+  // down; slant is how many tiles something blows sideways for each tile it falls.
+  rainSpeed: [9, 17],
+  rainSlant: [0.05, 1.1],
+  snowSpeed: [1.2, 3.8],
+  snowSlant: [0.1, 2.3],
+  dropsMost: 10000,
+  splashesMost: 1200,
+  flakesMost: 20000,
+  veilsMost: 700,
+  leavesMost: 260,         // leaves or petals in the air, of each colour
+  cloudsMost: 16,
+  cloudHeight: 8,
+};
+
+// Strange things. They come with a day's growth, and stay.
+export const ANOMALIES = {
+  after: 6,                // none until this many things have grown
+  daysBetween: 35,         // walking days between two of them, on average, with usual days
+  boldness: 1.5,           // how much sooner bigger days bring one: 0 is not at all
+  // `most` is for one land. New looks can be added at any time.
+  kinds: {
+    island: { most: 4, looks: ['cottage', 'grove', 'falls', 'lighthouse', 'blossom'] },
+    stones: { most: 3, looks: ['ring', 'spiral', 'avenue', 'giants'] },
+  },
+  // How high an island floats, as it is neglected. In ruins it has nearly come down.
+  islandHeight: { healthy: 3.7, dim: 3.3, weeds: 2.6, ruins: 0 }, // in ruins it lies on the ground
+  riseSeconds: 2.6,        // an island rising out of the land
+};
+
+export const SKY = {
+  latitude: 58.59,         // Norrköping
+  longitude: 16.19,
+};
+
+export const DECAY = {
+  // Days without a counting entry before each stage. The newest growth
+  // reaches a stage first; the oldest holds out longest.
+  stages: [
+    { name: 'dim', newest: 1, oldest: 4 },
+    { name: 'weeds', newest: 7, oldest: 10 },
+    { name: 'ruins', newest: 14, oldest: 20 },
+  ],
+  // On a small land everything fades nearly together. The full difference
+  // between newest and oldest needs this many things.
+  fullSpread: 20,
+  lostAfter: 28,           // too late to repair: the next walk starts afresh on the same land
+};
+
+// How each stage looks. 1 is full strength, 0 is none.
+export const STAGE_LOOK = {
+  healthy: { light: 1, move: 1, drab: 0, puffs: 5 },
+  dim: { light: 0.3, move: 0.5, drab: 0.42, puffs: 2 },
+  weeds: { light: 0, move: 0, drab: 0.72, puffs: 0 },
+  ruins: { light: 0, move: 0, drab: 0.92, puffs: 0 },
+};
+
+export const LAND = {
+  startRadius: 5,      // size of the first patch of grass, in tiles
+  soilDepth: 1.1,
+  tuftsPerTile: 2.2,
+  waterLevel: -0.13,
+};
+
+export const VIEW = {
+  size: 13,           // how many tiles fit across the shorter side of the screen
+  minZoom: 0.6,        // compared with a view of the whole land
+  maxZoom: 4,
+  panMargin: 2,        // how far past the edge you can drag, in tiles
+  furthestHome: 0.4,   // how far out the recentre button zooms for big lands
+  glideSeconds: 0.8,
+};
+
+export const COLOURS = {
+  frame: 0x12171c,
+  grass: [0x7fae55, 0x88b85b, 0x76a550, 0x91bd63],
+  tuft: [0x5f9444, 0x6da04a, 0x9cc46a],
+  turf: 0x5f8a41,
+  soil: [0x7a5a3e, 0x6d4f37, 0x836347],
+  forest: [0x5f8f45, 0x678f42, 0x58873f],
+  // Walls of cottages, of town and city houses, and of landmarks. Repeats are more common.
+  cottage: [0xa8443a, 0xa8443a, 0x9c3b32, 0xb4503f, 0xe0b45c, 0xd9a441, 0xe9e4d6, 0xe9e4d6, 0x9db4c0, 0xa8b48c, 0x9a8f80, 0x7d5a42],
+  plaster: [0xd9a648, 0xe3bf74, 0xcf8f7e, 0xdba999, 0xe8dcbc, 0xf0e9d8, 0x9fb08a, 0x8fa6b5, 0xb9c4c4, 0xc4734f, 0xa5604a, 0xb8a27c],
+  brick: [0xa9573f, 0x94503f, 0xb5704f, 0xc9a266],
+  bridge: [0xa8443a, 0xe9e4d6, 0x5f7f58, 0x4f7484, 0x8f6b4e, 0xd9a441, 0x3f5f5a], // painted wood and iron
+  barn: [0xa8443a, 0x9c3b32, 0x8f3a30, 0x7d5a42],
+  mill: [0xe9e4d6, 0xe9e4d6, 0xa8443a, 0xb9a88c],
+  tent: [0xffffff, 0xffe9d0, 0xe6f0d8, 0xffc9a8, 0xd8e4ea],
+  roof: [0x4d4a50, 0x4c5158, 0x7a4638, 0x8d4b39, 0x9a5a42, 0x5a4a40, 0x5d636b, 0x59624f],
+  road: 0xd0b583,
+  roadMiddle: 0xacb06c,    // the grass between the wheel tracks
+  // The ground under each crop.
+  crops: {
+    wheat: [0xc2a050, 0xbb994a, 0xc8a858],
+    rye: [0xb5a566, 0xae9e60, 0xbbac70],
+    rape: [0x8fa345, 0x889c40, 0x97ab4c],
+    cabbage: [0x7a5b40, 0x745639, 0x806147],
+    hay: [0xa9bd63, 0xa2b65c, 0xb1c46c],
+    pasture: [0x86b558, 0x7fae52, 0x8dbb60],
+    orchard: [0x83b056, 0x7ca950, 0x8ab65d],
+    lavender: [0x71863f, 0x6a7f3a, 0x788d45],
+    vines: [0x9a8a58, 0x928250, 0xa39360],
+    sunflowers: [0x8c7444, 0x856d3f, 0x947c4b],
+    pumpkins: [0x7f6242, 0x785b3c, 0x866949],
+    flax: [0x7f9f68, 0x789861, 0x87a770],
+  },
+  paving: [0xb3ab9b, 0xaaa292, 0xbbb3a3],
+  yard: [0x9aa85c, 0xa2ab62, 0x93a358],
+  slope: [0x7d9a56, 0x879c5e],
+  rock: [0x8d8d86, 0x7f807b, 0x99988f],
+  snow: 0xf2f6fa,
+  sand: 0xcbb387, // where grass ends, just above the water
+  bank: 0xb59d6c,
+  water: [0x3f93b5, 0x4a9ec0, 0x3889ac],
+  fall: [0xdff1f6, 0x8fc6da], // where a river leaves the land
+  mud: [0x5e6a4a, 0x57634a, 0x656c4c],    // water choked with weeds
+  dryMud: [0x5a4d3d, 0x534738, 0x62533f], // what is left of it in ruins
+  spark: [0xfff3b0, 0xffd95a, 0xd8ff8a, 0xffb3c7, 0xffffff],
+  flower: [0xffe066, 0xff8fa3, 0xffffff, 0xb79cff],
+  poppy: [0xe23d2c, 0xe23d2c, 0xd8322a, 0x4f6fe0], // summer meadows: red, and sometimes cornflowers
+  leaf: [0xd9722b, 0xe3ab35, 0xf6c3d0], // in the air: two for autumn, and petals in spring
+  // Floating islands bring their own grass: green, heather, autumn, or pale and strange.
+  // Floating islands belong to another world: ground, its shade, dark and light rock, and glow.
+  alien: [
+    [0x8a5fd0, 0x7448ba, 0x3a2f55, 0x4f4173, 0x5ff0e0],
+    [0x2fb8a8, 0x239a90, 0x23384a, 0x33505f, 0xff6fd8],
+    [0xd8506a, 0xb83c5a, 0x3b2430, 0x563643, 0xffc24a],
+    [0x9fe8f0, 0x7fd0e4, 0x47597a, 0x6078a0, 0xb48cff],
+    [0xe8b23a, 0xd09628, 0x4a3340, 0x664858, 0x6fe0ff],
+    [0x3f4fa8, 0x323f8c, 0x1f2238, 0x31365a, 0x8cff7a],
+  ],
+  standingStone: [0x7c8086, 0x868a8e, 0x72767d, 0x8a8880],
+  rune: [0x4fe3d0, 0xffb347, 0xb08cff, 0x7fd0ff, 0x9dff8a, 0xff8fa8], // the light in the carvings
+};
+
+// The ground of a land. Grass must be greener than it is red or blue, or the seasons
+// will not change it, and water must be bluer than it is red.
+export const PALETTES = {
+  fresh: { grass: COLOURS.grass, soil: COLOURS.soil, rock: COLOURS.rock, water: COLOURS.water, trees: 0xffffff },
+  moss: { grass: [0x5f934a, 0x689c50, 0x588a45, 0x72a457], soil: [0x4a3a2e, 0x3f3128, 0x544234], rock: [0x6f7470, 0x636864, 0x7c807a], water: [0x2f6f88, 0x397a92, 0x2a647d], trees: 0xdceeda },
+  chalk: { grass: [0x9cbc6c, 0xa5c475, 0x92b264, 0xaecb80], soil: [0xd8cdb2, 0xcabfa5, 0xe2d8c0], rock: [0xd6d2c4, 0xc9c5b7, 0xe0dccf], water: [0x4fb8c4, 0x5ac2cc, 0x45aab8], trees: 0xf6ffe6 },
+  redrock: { grass: [0x9aad52, 0xa3b55a, 0x90a34b, 0xadbd64], soil: [0xa8583a, 0x994e33, 0xb56445], rock: [0xb56a4a, 0xa55e41, 0xc27a58], water: [0x3f93a5, 0x4a9eaf, 0x38869a], trees: 0xffefcc },
+  slate: { grass: [0x6fa672, 0x79ae7a, 0x659b69, 0x84b784], soil: [0x5a6068, 0x50565e, 0x666c74], rock: [0x66707c, 0x5b6571, 0x747e8a], water: [0x3a86c0, 0x4591ca, 0x337ab4], trees: 0xdcfff2 },
+  golden: { grass: [0xa6b84e, 0xafc057, 0x9cae47, 0xb9c862], soil: [0x9a7442, 0x8b683a, 0xa9814c], rock: [0xa89a7c, 0x9b8d70, 0xb5a789], water: [0x4a9ec0, 0x55a8c9, 0x4193b5], trees: 0xfff6d0 },
+};
+
+// How people build in a land: the walls of cottages and of town houses, and eight roofs.
+export const HOUSES = {
+  redwood: { cottage: COLOURS.cottage, plaster: COLOURS.plaster, roofs: COLOURS.roof },
+  white: {
+    cottage: [0xf6f3ec, 0xf0d488, 0xa3c6dd, 0xeeb3a2, 0xb2d2a4, 0xf1eee4, 0xd8bfe0], plaster: [0xf6f3ec, 0xf2da94, 0xa9cbe2, 0xf0b9a8, 0xb9d8ac, 0xdcc4e4, 0xf3f0e8],
+    roofs: [0x46566a, 0xb0533a, 0x3f7a78, 0x506178, 0xc56d4c, 0x3f5f8a, 0x8a4038, 0x4d5e73],
+  },
+  clay: {
+    cottage: [0xd9a066, 0xe3b27c, 0xc97f50, 0xf0ddb4, 0xb8604a, 0xe6c04e, 0x7fa39a], plaster: [0xdfae78, 0xe8c79a, 0xc98058, 0xf4e4c0, 0xd4705a, 0xecc862, 0x92b4a8],
+    roofs: [0xb0533a, 0xa34a33, 0xbd6044, 0x7a3a30, 0xc56d4c, 0x96432f, 0x4a6a70, 0xa85842],
+  },
+  harbour: {
+    cottage: [0x7fa8c0, 0x9cc4b4, 0xe8b0a4, 0xf0d488, 0xb7c9e0, 0xf1ece0, 0x88b894], plaster: [0x8db4cc, 0xa8ccbc, 0xeebcb0, 0xf3dc9c, 0xc4d2e6, 0xf4efe4, 0xd9b4cc],
+    roofs: [0x5a6470, 0x9a4a40, 0x3f7078, 0xb8604a, 0x8a5a50, 0x3f5878, 0x66727e, 0x4a6a54],
+  },
+  timber: {
+    cottage: [0x8f6b4e, 0xa8443a, 0xd9a441, 0x5f7f58, 0xb88a5a, 0xe9e0c8, 0x4f7484], plaster: [0xb09070, 0xc05a48, 0xe0b45c, 0x7a9a70, 0xe9dcc0, 0xc98a50, 0x6a90a0],
+    roofs: [0x6f8048, 0x65763f, 0x8a3f30, 0x7a8b52, 0xb59a52, 0x5a4a3a, 0x9a5a42, 0x586a3a], // turf, straw and tiles
+  },
+  stone: {
+    cottage: [0xc9c0a8, 0xe0c890, 0xb8604a, 0x8fb0a8, 0xe8e2d0, 0xd99a68, 0x7f9cb8], plaster: [0xd6ccb2, 0xe8d09a, 0xc8705a, 0x9cbcb2, 0xf0e8d4, 0xe0a878, 0x92aec8],
+    roofs: [0x8a4038, 0x55604f, 0x3f5f78, 0xa85a40, 0x4a5058, 0x6a7a48, 0x9a6a3a, 0x5c4a58],
+  },
+};
