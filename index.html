@@ -11,15 +11,19 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Wildstep">
-  <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <script>
-    // Installed from test mode, the app opens in test mode, and is called that too.
+    // The manifest says which address an installed app opens, and Safari keeps to the first one
+    // it meets. Test mode gets none, so the phone keeps the address of the page itself, with ?test.
     if (new URLSearchParams(location.search).has('test')) {
-      document.querySelector('[rel=manifest]').href = 'manifest-test.json';
       document.querySelector('[name=apple-mobile-web-app-title]').content = 'Wildstep test';
+    } else {
+      const manifest = document.createElement('link');
+      manifest.rel = 'manifest';
+      manifest.href = 'manifest.json';
+      document.head.append(manifest);
     }
   </script>
   <link rel="stylesheet" href="style.css">
