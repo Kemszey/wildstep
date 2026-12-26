@@ -120,7 +120,7 @@ export function upgrade(save) {
     const tiles = [...cleared, ...[...land, ...entries.map((entry) => entry.growth)].flatMap((growth) => [
       ...(growth?.tiles ?? []), ...(growth?.plan?.raise ?? []), ...(growth?.plan?.spots ?? []), ...(growth?.plan?.anomaly?.tiles ?? [])])];
     const farthest = tiles.reduce((most, [x, z]) => Math.max(most, Math.hypot(x, z)), 0);
-    result = { ...result, version: 5, nature: nature && { ...nature, river: planRiver(seed, farthest), rift: null } }; // only new lands can have a rift
+    result = { ...result, version: 5, nature: nature && { ...nature, river: planRiver(seed, farthest), rift: null, sea: null } }; // only new lands can have a rift or a sea
   }
   return result;
 }

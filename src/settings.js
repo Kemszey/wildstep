@@ -92,6 +92,85 @@ export const RIFT = {
   deepNear: 1.4,           // the other one, which cannot be seen
 };
 
+// Many new lands without a rift lie by the sea, which the seed plans at the start: see sea.js.
+export const SEA = {
+  share: 0.667,            // of the lands without a rift, which makes about half of all lands
+  turn: 85,                // degrees it may lie to either side of straight down the screen
+  // How likely each kind of coast is, and how far the nearest water is from the first campfire.
+  // Lands from before the others existed have a beach.
+  coasts: { beach: 0.25, cliffs: 0.25, fjord: 0.25, islands: 0.25 },
+  away: { beach: [8.5, 12.5], cliffs: [11, 14], fjord: [10, 15], islands: [8.5, 12] },
+  cliffTurn: 52,           // cliffs only where the coast is turned less than this, or we would not see the rock
+  // The fjord: how long, half its width, how much it bends, and how far it stays from the campfire.
+  fjord: { long: [17, 26], half: [1.7, 2.3], bend: [0.8, 2.2], clear: 10 },
+  // How high the rock stands above the water, and how far inland the ground slopes up to it.
+  cliffHeight: { cliffs: [2.1, 3], fjord: [2.6, 3.5] },
+  cliffDip: 0.45,          // how low a cliff dips between its crests, as a share of its height
+  cliffGap: 16,            // where the coast turns away for fewer tiles than this, the cliff runs on
+  stacksApart: [8, 18],    // tiles of cliff from one group of pillars or arches to the next
+  cliffReach: 10,
+  cliffBank: 3.2,          // tiles of land that show behind the edge of a cliff from the start
+  // Few but large islands, each of two or three parts that have grown together, and open water for boats.
+  // `apart` is between islands, `channel` between them and the land.
+  islets: { tries: 80, most: 5, parts: [2, 3], size: [1.9, 3.3], out: [7, 13], apart: 4.5, channel: 3.2 },
+  // How the coast winds: how far in and out, and how long each bend is.
+  waves: [[[2.5, 6], [50, 80]], [[0.6, 1.3], [18, 27]], [[0.1, 0.22], [7, 10]]],
+  beach: 1.3,              // tiles of sand
+  narrowest: 3.5,          // how many tiles of sea there are at first
+  widens: 0.17,            // and how fast that grows with the land
+  widest: 15,
+  closesWithin: 10,        // parts of the coast this close to each other are joined up
+  lakesApart: 3,           // no lakes this close to the beach
+  harbour: {
+    from: 9,               // tiles from the first campfire
+    most: 3,               // for the whole land; a cliff opens for one only
+    apart: 18,
+    clear: 5,              // no lighthouse, rocks or pillars this close
+    opens: [3.2, 5.6],     // how far from its middle a cliff begins again, and stands at full height
+    buildings: 4,          // houses a place needs to build one
+    reach: 16,             // and how far away it may lie
+    lightFrom: 9,          // houses the place needs before the lighthouse comes
+    grownWithin: 8,        // while the houses are further away than this it stays a fishing village
+  },
+  duneHeight: 0.26,
+};
+
+// Boats, by the size of the place: see boats.js. `speed` is in tiles a second.
+export const BOATS = {
+  speed: { row: 0.13, fishing: 0.24, sail: 0.3, cutter: 0.27, ferry: 0.32 },
+  rests: [8, 30],          // seconds that one lies still while it fishes
+  moored: [60, 260],        // and between two trips
+  trips: [1, 3],           // places it sails to before it goes home
+  stormFrom: 1.75,         // the wind that keeps every boat at home
+  most: 4,                 // out at the same time, in a large sea
+  watersPer: 170,          // tiles of open water for each of them
+  apart: 3.2,              // from here on they steer aside, and
+  stopAt: 1.7,             // this close one of them waits
+  winter: ['fishing', 'cutter', 'ferry'], // the ones that also go out in winter
+};
+
+// The light of the lighthouse, slowly going round.
+// Waves that burst in a storm. How high the sea itself goes is `heave` in weather.js.
+export const SPRAY = {
+  places: 60,              // at most, along the whole coast
+  drops: 60,               // for each of them
+  level: -0.1,             // where the water stands
+};
+
+export const LIGHTHOUSE = {
+  wait: 3,                 // seconds before a repaired lamp is lit
+  relit: 14,               // seconds that everybody can see its light come back, also by day
+  turn: 15,                // seconds for once around; must fit a whole number of times in an hour
+  long: 15,                // tiles it reaches
+  bright: 0.5,
+  calm: 7,                 // tiles to the nearest house when it is built, and later never fewer than
+  townsStay: 5.5,          // and woods and mountains
+  woodsStay: 4.5,
+  fromHarbour: 6,
+  fromForest: 2.2,         // better still, further
+  fromGiants: 4,
+};
+
 // Curtains of light that rise out of the rift, on some clear nights.
 export const AURORA = {
   chance: 0.35,            // of nights
@@ -370,6 +449,11 @@ export const COLOURS = {
   bank: 0xb59d6c,
   water: [0x3f93b5, 0x4a9ec0, 0x3889ac],
   fall: [0xdff1f6, 0x8fc6da], // where a river leaves the land
+  sea: [0x5fbdb8, 0x2f8bad, 0x1f6492], // by the shore, further out, and far out
+  seaFall: [0xd3ebf0, 0x3a7fa3], // where it runs over the edge of the world
+  seaBed: 0x2b4657,
+  beach: [0xead6a6, 0xc4a877], // dry and wet sand
+  shell: [0xffffff, 0xf6d9c8, 0xf0b9a0, 0xe8e2d0],
   mud: [0x5e6a4a, 0x57634a, 0x656c4c],    // water choked with weeds
   dryMud: [0x5a4d3d, 0x534738, 0x62533f], // what is left of it in ruins
   spark: [0xfff3b0, 0xffd95a, 0xd8ff8a, 0xffb3c7, 0xffffff],

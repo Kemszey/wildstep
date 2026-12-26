@@ -20,7 +20,10 @@ export const LIFE = {
   gloom: { value: 0 },
   aurora: { value: 0 }, // see aurora.js
   rift: { value: new THREE.Vector4() }, // from one end of the rift to the other
+  beam: { value: new THREE.Vector4(0, 0, 0, 0) }, // of the lighthouse: its place, the way it points, and how bright: see lighthouse.js
   wind: { value: 1 },
+  heave: { value: 0 }, // how high the sea goes, from 0 to 1 in the heaviest storm
+  roll: { value: 0 },  // the time of its waves, which hurry in a storm
   drift: { value: new THREE.Vector2() }, // how far the shadows of clouds have moved
 };
 
@@ -208,22 +211,56 @@ const GROWING = `
   }
 `;
 
-// How high the water of a lake stands at a place: many small ripples that the wind strengthens,
-// and rings that spread now and then. Water lilies ride on the same ripples.
+// Chance for water. `bumps` is a pattern that keeps its shape; carried along, it slides like a
+// picture. In `living` every point rises and falls in a time of its own, so that no wave keeps
+// its shape for long. Nothing on the water may come from even sine waves: those show as stripes.
+const CHANCE = `
+  // In whole numbers, so that rounding can never make neighbouring places disagree.
+  float luckAt(vec2 cell) {
+    uint n = uint(int(cell.x)) * 1597334677u ^ uint(int(cell.y)) * 3812015801u;
+    n = (n ^ (n >> 15u)) * 2246822519u;
+    n = (n ^ (n >> 13u)) * 3266489917u;
+    return float((n ^ (n >> 16u)) >> 8u) / 16777216.0;
+  }
+  float bumps(vec2 p) {
+    vec2 cell = floor(p), part = p - cell;
+    part *= part * (3.0 - 2.0 * part);
+    return mix(mix(luckAt(cell), luckAt(cell + vec2(1.0, 0.0)), part.x), mix(luckAt(cell + vec2(0.0, 1.0)), luckAt(cell + vec2(1.0, 1.0)), part.x), part.y) - 0.5;
+  }
+  float restless(vec2 cell, float t) {
+    float luck = luckAt(cell);
+    return 0.5 * sin(6.2832 * luck + t * (0.6 + 0.8 * fract(luck * 57.0)));
+  }
+  float living(vec2 p, float t) {
+    vec2 cell = floor(p), part = p - cell;
+    part *= part * (3.0 - 2.0 * part);
+    return mix(mix(restless(cell, t), restless(cell + vec2(1.0, 0.0), t), part.x), mix(restless(cell + vec2(0.0, 1.0), t), restless(cell + vec2(1.0, 1.0), t), part.x), part.y);
+  }`;
+
+// How high the water of a lake stands at a place. A lake rests: the sea rolls and a river runs,
+// but here there is only a faint breath of wind, and now and then a wide ring that spreads.
+// The waves must travel further than they change: bumps that rise and fall on the spot look
+// like stones just below the surface. Water lilies ride on the same waves.
 const SWELL = `
   float swell(vec2 p) {
-    float breeze = 0.7 + 0.4 * min(uWind, 2.4);
-    float high = breeze * (0.0115 * sin(dot(p, vec2(2.7, -1.9)) - uTime * 1.6 + 0.9 * sin(p.y * 0.9)) + 0.0085 * sin(dot(p, vec2(4.3, 1.5)) - uTime * 2.2 + 0.7 * sin(p.x * 0.8))
-      + 0.006 * sin(dot(p, vec2(-2.1, 5.2)) + uTime * 1.9));
+    float breeze = 0.24 + 0.22 * min(uWind, 2.4); // only a storm wakes it up
+    vec2 lane = vec2(dot(p, vec2(0.8, -0.6)), dot(p, vec2(0.6, 0.8))); // with the wind, and across it
+    lane += 0.9 * vec2(living(p * 0.27 + 40.0, uTime * 0.09), living(p * 0.27 + 140.0, uTime * 0.08)); // so that no crest is straight
+    float high = 0.056 * living(vec2(lane.x * 0.85 - uTime * 0.36, lane.y * 0.34) + 210.0, uTime * 0.35)
+      + 0.034 * living(mat2(0.9, 0.44, -0.44, 0.9) * vec2(lane.x * 1.4 - uTime * 0.55, lane.y * 0.6) + 330.0, uTime * 0.5);
+    // Breaths of wind wander over the lake: a shimmer here, a mirror there.
+    high *= breeze * (0.8 + 1.1 * living(vec2(lane.x * 0.2 - uTime * 0.07, lane.y * 0.2) + 510.0, uTime * 0.15));
     vec2 cell = floor(p / 3.2);
     for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
       vec2 at = cell + vec2(float(i), float(j));
       float luck = fract(sin(dot(at, vec2(12.99, 78.23))) * 437.58);
-      float age = uTime * 0.13 + luck * 9.0;
-      vec2 middle = (at + 0.2 + 0.6 * fract(vec2(luck * 7.3, luck * 13.7) + floor(age) * vec2(0.37, 0.61))) * 3.2;
-      age = fract(age);
-      float edge = (distance(p, middle) - age * 2.8) * 3.7;
-      high += 0.028 * exp(-edge * edge) * smoothstep(0.0, 0.1, age) * (1.0 - age) * (1.0 - age);
+      float age = uTime * (0.06 + 0.04 * fract(luck * 31.0)) + luck * 9.0;
+      float turn = floor(age);
+      age -= turn;
+      float rare = step(0.6, fract(luck * 17.3 + turn * 0.618)); // most of the time there is none
+      vec2 middle = (at + 0.2 + 0.6 * fract(vec2(luck * 7.3, luck * 13.7) + turn * vec2(0.37, 0.61))) * 3.2;
+      float edge = (distance(p, middle) - age * 2.6) * 2.6;
+      high += 0.03 * rare * exp(-edge * edge) * smoothstep(0.0, 0.15, age) * (1.0 - age) * (1.0 - age);
     }
     return high;
   }`;
@@ -231,12 +268,6 @@ const SWELL = `
 // The ripples of a river: patches of chance that are carried along at different speeds, so
 // that they never line up or repeat. Even waves would show as stripes from further away.
 const RIPPLES = `
-  float luckAt(vec2 p) { p = fract(p * vec2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
-  float bumps(vec2 p) {
-    vec2 cell = floor(p), part = fract(p);
-    part *= part * (3.0 - 2.0 * part);
-    return mix(mix(luckAt(cell), luckAt(cell + vec2(1.0, 0.0)), part.x), mix(luckAt(cell + vec2(0.0, 1.0)), luckAt(cell + vec2(1.0, 1.0)), part.x), part.y) - 0.5;
-  }
   float ripples(vec2 lane, vec2 p) {
     float along = lane.x + 200.0;
     vec2 bent = vec2(along, lane.y + 50.0) + 0.7 * vec2(bumps(p * 0.8 + 90.0), bumps(p * 0.8 + 140.0));
@@ -244,6 +275,28 @@ const RIPPLES = `
       + 0.036 * bumps(mat2(0.8, 0.6, -0.6, 0.8) * vec2(bent.x * 2.0 - uTime * 2.3, bent.y * 2.4) + 300.0)
       + 0.02 * bumps(mat2(0.6, -0.8, 0.8, 0.6) * vec2(bent.x * 3.0 - uTime * 2.6, bent.y * 3.2) + 500.0);
     return high * (0.75 + 1.1 * bumps(vec2(along * 0.35 - uTime * 0.25, bent.y * 0.6))); // livelier in some places
+  }`;
+
+// The waves of the sea: long crests that roll in towards the shore, much slower and wider than
+// anything on a lake. Each one swells up, bends, and is gone after a few tiles, while others rise
+// beside it. Some cross at an angle, and they come in groups with calmer water between.
+// `sea` is how far out a place is, how far along the coast, how salt the water is, and how free to move.
+const SURGE = `
+  uniform float uHeave, uRoll;
+  float surge(vec4 sea, vec2 p) {
+    float bent = sea.x + 2.0 * living(p * 0.19 + 70.0, uRoll * 0.16);
+    float side = sea.y + 0.7 * sin(bent * 0.5);
+    float high = 0.25 * living(vec2(bent * 0.62 + uRoll * 0.34 + 90.0, side * 0.21 + 90.0), uRoll * 0.75)
+      + 0.14 * living(mat2(0.88, 0.47, -0.47, 0.88) * vec2(bent * 0.95 + uRoll * 0.48 + 150.0, side * 0.42 + uRoll * 0.07 + 200.0), uRoll * 0.9)
+      + 0.11 * living(mat2(0.84, -0.54, 0.54, 0.84) * vec2(bent * 0.85 + uRoll * 0.42 + 350.0, side * 0.5 - uRoll * 0.08 + 260.0), uRoll * 0.85)
+      + 0.045 * living(mat2(0.8, -0.6, 0.6, 0.8) * vec2(bent * 1.6 + uRoll * 0.65 + 250.0, side * 1.1 + 300.0), uRoll * 1.4);
+    high *= 0.85 + 1.1 * living(vec2(bent * 0.17 + uRoll * 0.09 + 30.0, side * 0.13 + 60.0), uRoll * 0.3);
+    // A storm raises mountains further out, with steep crests and wide hollows. They calm down over a long
+    // way in, so that hardly anything is left of them at the piers, which reach up to 3.5 tiles out.
+    float storm = uHeave * uHeave * smoothstep(1.8, 9.0, sea.x);
+    high *= 1.0 + 0.25 * uHeave + 1.5 * storm;
+    high += storm * (0.9 * max(0.0, high) * max(0.0, high) - 0.03);
+    return high * smoothstep(-0.1, 2.6, sea.x) * sea.w;
   }`;
 
 // The current of a river, parting around its stones. uStones is a small picture that holds
@@ -254,7 +307,9 @@ const AROUND_STONES = `
   uniform highp sampler2D uStones;
   float partAround(vec2 p, inout vec2 lane) {
     float foam = 0.0;
-    ivec2 tile = ivec2(round(p)) + textureSize(uStones, 0) / 2;
+    int wide = textureSize(uStones, 0).x;
+    ivec2 tile = ivec2(round(p)) + wide / 2;
+    if (min(tile.x, tile.y) < 1 || max(tile.x, tile.y) > wide - 2) return 0.0;
     for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
       vec4 stone = texelFetch(uStones, tile + ivec2(i, j), 0);
       float size = abs(stone.z);
@@ -271,6 +326,45 @@ const AROUND_STONES = `
       float wake = trail * smoothstep(0.2, 1.1, at.x) * smoothstep(5.5, 0.6, at.x) * smoothstep(0.42, 0.85, broken) * 0.8;
       foam = max(foam, max(collar, wake));
     }
+    return foam;
+  }`;
+
+// The sea around its rocks. Every wave that hits one throws up foam, first on the side of the
+// sea. The foam spreads, thins out into lace and drifts on to the beach, each time a little
+// differently. `out_` is how far out a place is: breakers follow it, so they hang back at a rock
+// and close again behind it. uStones holds up to three rocks for each tile, and last of all
+// whether there is any nearby, because most of the sea has none.
+const AROUND_ROCKS = `
+  float surfAround(vec2 p, inout float out_) {
+    int wide = textureSize(uStones, 0).x;
+    ivec2 tile = ivec2(round(p)) + wide / 2;
+    if (min(tile.x, tile.y) < 1 || max(tile.x, tile.y) > wide - 2) return 0.0;
+    if (texelFetch(uStones, tile + ivec2(0, 4 * wide), 0).x < 0.5) return 0.0;
+    float foam = 0.0, lag = 0.0;
+    float coarse = grainAt(p * 5.0 + 20.0), fine = grainAt(p * 12.0 - uTime * 0.25);
+    for (int n = 1; n < 4; n++) for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+      vec4 rock = texelFetch(uStones, tile + ivec2(i, j + n * wide), 0);
+      if (rock.z < 0.01) continue;
+      vec2 in_ = vec2(cos(rock.w), sin(rock.w)), from = (p - rock.xy) / rock.z;
+      vec2 at = vec2(dot(from, in_), dot(from, vec2(-in_.y, in_.x))); // towards the beach, and along it
+      float away = max(length(at), 0.001), luck = fract(rock.x * 7.3 + rock.y * 3.1);
+      if (away > 6.0) continue;
+      for (int k = 0; k < 2; k++) { // the last two waves
+        float turn = uTime * (0.15 + 0.06 * luck) + luck * 9.0 + 0.5 * float(k) + 0.12 * sin(uTime * 0.31 + luck * 20.0);
+        float part = fract(turn), strong = 0.55 + 0.45 * speck(vec2(floor(turn) + float(k) * 9.0, floor(luck * 90.0)));
+        float ring = length(at - vec2(1.1 * part, 0.0)) - 0.95 - 1.7 * strong * sqrt(part) - 0.5 * (coarse - 0.5);
+        float lace = smoothstep(0.15 + 0.6 * part, 0.45 + 0.5 * part, fine + 0.25 * coarse);
+        float early = mix(smoothstep(0.7, -0.6, at.x / away), 1.0, smoothstep(0.0, 0.3, part));
+        foam = max(foam, smoothstep(0.12, 0.0, ring) * smoothstep(-0.5 - 1.1 * part, 0.0, ring) * lace * early * strong * smoothstep(0.0, 0.07, part) * pow(1.0 - part, 1.3));
+      }
+      // The water never quite rests against the rock itself.
+      foam = max(foam, 0.85 * smoothstep(1.12 + 0.4 * coarse + 0.1 * sin(uTime * 1.1 + luck * 30.0 + at.y * 2.0), 1.0, away));
+      // Streaks behind it, on their way to the beach.
+      float streak = grainAt(vec2(at.x * 0.8 - uTime * 0.5 + luck * 50.0, at.y * 2.6 + luck * 20.0));
+      foam = max(foam, 0.55 * smoothstep(0.5, 0.85, streak + 0.2 * fine) * smoothstep(1.25 + 0.15 * at.x, 0.5, abs(at.y)) * smoothstep(0.4, 1.2, at.x) * smoothstep(4.6, 1.4, at.x));
+      lag = max(lag, 1.3 * rock.z * exp(-at.y * at.y * 0.45) * smoothstep(-1.2, 0.8, at.x) * smoothstep(5.0, 1.0, at.x));
+    }
+    out_ -= lag;
     return foam;
   }`;
 
@@ -335,8 +429,10 @@ export function createMaterials() {
   const front = { value: new THREE.Vector4(1, 0, 0, 0) };
   const starts = { value: null };
   const stones = { value: null };
+  const out = { value: new THREE.Vector2(1, 0) }; // the way out to sea
+  const quiet = { value: 0 }; // 1 where a fjord keeps the breakers out, -1 among islands
   const roofs = COLOURS.roof.map((hex) => new THREE.Color(hex));
-  const shared = { uWave: wave, uFront: front, uStarts: starts, uStones: stones, uTime: LIFE.time, uNight: LIFE.night, uYear: LIFE.year,
+  const shared = { uWave: wave, uFront: front, uStarts: starts, uStones: stones, uOut: out, uQuiet: quiet, uTime: LIFE.time, uNight: LIFE.night, uYear: LIFE.year, uHeave: LIFE.heave, uRoll: LIFE.roll,
     uWindows: LIFE.windows, uFires: LIFE.fires,
     uSnow: LIFE.snow, uWet: LIFE.wet, uRain: LIFE.rain, uGloom: LIFE.gloom, uWind: LIFE.wind, uDrift: LIFE.drift, uAurora: LIFE.aurora, uAuroraTime: LIFE.time, uRift: LIFE.rift, uRoofs: { value: roofs } };
 
@@ -344,35 +440,61 @@ export function createMaterials() {
   const water = extend(new THREE.MeshLambertMaterial({ vertexColors: true }), shared, {
     ...ON_GROUND,
     // The water rises and falls, see SWELL. It is calm at the shore, under ice and when neglected.
-    vertexTop: `${ON_GROUND.vertexTop} uniform float uTime; attribute float move; attribute float wet; attribute vec3 stream;
-      varying float vWet, vMove, vFlow; varying vec3 vStream; varying vec3 vSurface;
+    vertexTop: `${ON_GROUND.vertexTop} uniform float uTime; attribute float move; attribute float wet; attribute vec3 stream; attribute vec2 beside; attribute vec4 sea;
+      uniform vec2 uOut; varying float vWet, vMove, vFlow, vSlope; varying vec3 vStream; varying vec4 vSea; varying float vHigh;
+      ${CHANCE}
       ${SWELL}
-      ${RIPPLES}`,
+      ${RIPPLES}
+      ${SURGE}`,
     begin: `${ON_GROUND.begin}
       vWet = wet;
       vMove = move * (1.0 - seasonsAt(patchLuck(position.xz * 1.7)).w);
+      vSea = sea;
+      vHigh = 0.0;
+      if (sea.z > 0.0) vMove = mix(vMove, move * (1.0 - seasonsAt(patchLuck(position.xz * 1.7)).w * (1.0 - smoothstep(0.3, 1.0, sea.x))), sea.z);
       vStream = stream;
-      vFlow = move * stream.z;
+      vFlow = move * max(0.0, stream.z); // below 0 the sea is drawn to its edge
+      // How much the water slants towards the light is measured at every corner, a small step
+      // aside, and blended between them. If each flat piece caught the light by itself, the
+      // surface would show as triangles.
+      vec2 aside = 0.16 * vec2(-0.75, 0.55);
       // A river has hardly any swell, but uneven ripples of its own.
-      transformed.y += swell(position.xz) * vMove * (0.22 + 0.78 * smoothstep(0.0, 0.45, wet)) * (1.0 - 0.85 * stream.z);
-      if (vFlow > 0.0) transformed.y += vFlow * smoothstep(0.0, 0.3, wet) * ripples(stream.xy, position.xz);
-      vSurface = transformed;`,
-    fragmentTop: `${ON_GROUND.fragmentTop} uniform float uTime; varying float vWet, vMove, vFlow; varying vec3 vSurface, vStream;
+      float calm = vMove * (0.22 + 0.78 * smoothstep(0.0, 0.45, wet)) * (1.0 - 0.85 * max(0.0, stream.z)) * (1.0 - 0.7 * sea.z) * mix(1.0, sea.w, sea.z);
+      float high = swell(position.xz);
+      transformed.y += high * calm;
+      vSlope = 0.0;
+      if (sea.z < 1.0) {
+        vSlope = calm * (high - swell(position.xz + aside)) / 0.16;
+        vSlope /= 1.0 + 6.0 * abs(vSlope) * (1.0 - min(1.0, max(0.0, stream.z))); // on a lake no wave stands out hard
+      }
+      if (vFlow > 0.0) {
+        float lively = vFlow * smoothstep(0.0, 0.3, wet);
+        high = ripples(stream.xy, position.xz);
+        transformed.y += lively * high;
+        vSlope += lively * (high - ripples(stream.xy + beside, position.xz + aside)) / 0.16;
+      }
+      vSlope *= 1.4; // blending evens the light out a little, so it is made stronger
+      if (sea.z > 0.0) {
+        high = surge(sea, position.xz);
+        vec4 next = sea + vec4(dot(aside, uOut), dot(aside, vec2(-uOut.y, uOut.x)), 0.0, 0.0);
+        vSlope = mix(vSlope, 0.55 * clamp(vMove * (high - surge(next, position.xz + aside)) / 0.16, -0.3 - 0.12 * uHeave, 0.3 + 0.12 * uHeave), sea.z);
+        vHigh = vMove * high;
+        transformed.y += vMove * sea.z * high;
+      }`,
+    fragmentTop: `${ON_GROUND.fragmentTop} uniform float uTime, uQuiet, uHeave, uRoll; varying float vHigh, vWet, vMove, vFlow, vSlope; varying vec3 vStream; varying vec4 vSea;
       float speck(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 437.58); }
       float grainAt(vec2 p) {
-        vec2 cell = floor(p), part = fract(p);
+        vec2 cell = floor(p), part = p - cell;
         part *= part * (3.0 - 2.0 * part);
         return mix(mix(speck(cell), speck(cell + vec2(1.0, 0.0)), part.x), mix(speck(cell + vec2(0.0, 1.0)), speck(cell + vec2(1.0, 1.0)), part.x), part.y);
       }
-      ${AROUND_STONES}`,
-    // Rain draws rings on the water, each in its own small square.
+      ${AROUND_STONES}
+      ${AROUND_ROCKS}`,
+    // Rain draws rings on the water, here and there.
     drabColour: `
-      // Each small piece of the surface catches the light in its own way as it moves.
-      vec3 slope = cross(dFdx(vSurface), dFdy(vSurface));
-      slope = normalize(slope) * (slope.y < 0.0 ? -1.0 : 1.0);
-      float facing = dot(slope.xz, vec2(-0.75, 0.55));
-      diffuseColor.rgb *= 1.0 + 2.2 * facing;
-      diffuseColor.rgb += vec3(0.3, 0.33, 0.3) * smoothstep(0.08, 0.24, facing) * (1.0 - uGloom);
+      // The waves catch the light on one side, and are darker on the other.
+      diffuseColor.rgb *= 1.0 + 2.2 * vSlope;
+      diffuseColor.rgb += mix(vec3(0.13, 0.15, 0.14) * smoothstep(0.03, 0.18, vSlope), vec3(0.3, 0.33, 0.3) * smoothstep(0.08, 0.24, vSlope), clamp(vStream.z, 0.0, 1.0)) * (1.0 - uGloom) * (1.0 - vSea.z);
       // Clear and pale in the shallows, with foam that laps against the shore.
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.15 + vec3(0.035, 0.11, 0.09) * min(1.0, vMove * 2.0 + 0.2), smoothstep(0.3, 0.0, vWet));
       float bent = sin(vPlace.x * 2.1 + 1.6 * sin(vPlace.y * 1.7)) + sin(vPlace.y * 2.6 - vPlace.x);
@@ -394,30 +516,116 @@ export function createMaterials() {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.88, 0.92), 0.24 * vFlow * smoothstep(0.66, 0.95, thread) * here * middle * close);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.94, 0.96), 0.6 * vFlow * foamy);
       }
+      // The sea: breakers that roll in one after another, each with an edge of its own, and
+      // leave a lace of foam behind. Further out, wind makes small white caps.
+      if (vSea.z > 0.01) {
+        float out_ = vSea.x, s = vSea.y + 100.0, white = 0.0;
+        float spray = surfAround(vPlace, out_);
+        // Under a storm the sea turns to slate.
+        diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(0.78, 1.08, 1.12), 0.5 * uHeave * vSea.z);
+        for (int i = 0; i < 3; i++) {
+          float turn = uTime * 0.075 + float(i) / 3.0 + 0.5 * grainAt(vec2(s * 0.11, float(i) * 7.0));
+          float part = fract(turn), number = floor(turn) + float(i) * 31.0;
+          float front = mix(2.5 + 1.6 * uHeave, -0.08, part) + 0.55 * (grainAt(vec2(s * 0.5 + number * 13.0, number * 5.0)) - 0.5) + 0.14 * (grainAt(vec2(s * 2.3, number * 3.0)) - 0.5);
+          float behind = out_ - front;
+          float crest = smoothstep(-0.035, 0.0, behind) * smoothstep((0.13 + 0.12 * part) * (1.0 + 0.9 * uHeave), 0.02, behind);
+          float lace = smoothstep(0.0, 0.05, behind) * smoothstep(0.25 + 0.6 * part, 0.05, behind) * smoothstep(0.5, 0.8, grainAt(vPlace * 6.5 + number));
+          float broken = smoothstep(0.62, 0.38, grainAt(vec2(s * 0.7 + number * 9.0, number * 2.0 + part)) - 0.45 * part);
+          white = max(white, (crest + 0.55 * lace) * broken * smoothstep(0.0, 0.3, part) * smoothstep(1.0, 0.86, part));
+        }
+        white *= mix(1.0, smoothstep(0.55, 0.92, vSea.w), max(0.0, uQuiet));
+        // Each cap is a thin, broken line that comes up, rolls a little and is gone.
+        float blow = min(uWind, 2.6);
+        vec2 sail = vec2(out_ * 1.15 + uTime * 0.3 + 0.8 * grainAt(vec2(s * 0.5, out_ * 0.3)), s * 0.36 + 0.5 * speck(vec2(floor(out_ * 0.8), 3.0)));
+        vec2 cell = floor(sail), in_ = fract(sail);
+        float luck = speck(cell), age = fract(uTime * (0.09 + 0.06 * luck) + luck * 7.0);
+        float line = in_.x - 0.45 - 0.2 * (grainAt(vec2(s * 1.6, cell.x * 5.0)) - 0.5);
+        float thick = smoothstep(0.42, 0.1, abs(in_.y - 0.5) + 0.2 * grainAt(vec2(s * 3.1, cell.x)));
+        float cap = smoothstep(-0.02, 0.01, line) * smoothstep(0.26 * thick + 0.01, 0.0, line) * thick
+          * smoothstep(0.25, 0.75, grainAt(vPlace * vec2(8.0, 8.0) + cell) + 0.5 * smoothstep(0.06, 0.0, line));
+        cap *= sin(age * 3.14) * step(0.97 - 0.2 * blow, speck(cell + 17.0 + floor(uTime * (0.09 + 0.06 * luck) + luck * 7.0)));
+        white = max(white, cap * smoothstep(2.4, 3.6, out_) * smoothstep(0.1, 0.5, vSea.w) * (0.32 + 0.16 * blow));
+        white = max(white, 0.9 * spray);
+        // The highest crests break in a storm. Torn foam slides down behind them, in streaks along the wind.
+        if (uHeave > 0.02) {
+          vec2 gale = vec2(dot(vPlace, vec2(0.8, -0.6)), dot(vPlace, vec2(0.6, 0.8)));
+          // Threads that lie along the crest, and are pulled apart into lace.
+          float torn = 0.6 * grainAt(vec2(vSea.x * 4.5 + uRoll * 0.9 + 1.2 * grainAt(vPlace * 1.4), s * 0.9)) + 0.4 * grainAt(vPlace * 9.0 + 7.0), streaks = 0.6 * grainAt(vec2(gale.x * 0.7 - uTime * 0.5, gale.y * 3.3 + 2.6 * grainAt(vPlace * 0.7 + 90.0))) + 0.4 * grainAt(vPlace * 3.7 + 50.0);
+          float top_ = vHigh + 0.16 * (grainAt(vPlace * 1.7 + 30.0) - 0.5);
+          float height = smoothstep(0.2, 0.75, top_);
+          float breaking = smoothstep(0.74 - 0.26 * height, 0.94 - 0.2 * height, torn) * smoothstep(0.0, 0.25, height) * (0.6 + 0.3 * height);
+          float trailing = smoothstep(0.02, 0.22, top_) * smoothstep(0.6, 0.85, streaks) * 0.3;
+          white = max(white, uHeave * max(breaking, trailing));
+        }
+        // Near its edge the water is drawn outwards, faster and faster, in long streaks that go on
+        // in the waterfall. Here the stream is how far the edge is, and how far along it.
+        if (vStream.z < -0.01) {
+          float pull = -vStream.z, d = max(0.0, vStream.x);
+          float gone = d + 0.55 * d * d + uTime * 0.85;
+          float strand = grainAt(vec2(gone * 0.6, vStream.y * 10.0));
+          float broad = grainAt(vec2(gone * 0.6 + 30.0, vStream.y * 3.2));
+          diffuseColor.rgb *= 1.0 - 0.1 * pull * smoothstep(0.45, 0.85, broad);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.8, 0.88), pull * min(1.0, vMove * 1.5) * close * (0.2 * smoothstep(0.68, 1.0, strand) * smoothstep(0.3, 0.75, broad) + 0.07 * smoothstep(0.3, 0.0, d)));
+        }
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.96, 0.97), white * vSea.z * min(1.0, vMove * 1.3) * 0.9);
+      }
       diffuseColor.rgb *= cloudShade(vPlace) * (1.0 - 0.25 * uGloom);
       // In winter the water freezes over, one patch after another.
       float wet = smoothstep(0.0, 0.05, diffuseColor.b - diffuseColor.r); // not dried out
       diffuseColor.rgb = mix(weathered(diffuseColor.rgb, vNormal, viewMatrix, vPlace, 0.0), diffuseColor.rgb, wet);
       // The middle of a river stays open, because the water there never rests.
       float ice = wet * seasonsAt(patchLuck(vPlace * 1.7)).w * 0.86 * (1.0 - smoothstep(0.0, 0.28, vStream.z) * smoothstep(0.17, 0.25, vWet + 0.05 * sin(vPlace.x * 3.1 + 2.0 * sin(vPlace.y * 2.3))));
+      // The sea freezes along the shore only.
+      float floe = 0.0;
+      if (vSea.z > 0.0 && ice > 0.0) {
+        // In a fjord and around islands the water is still, so that more of it freezes.
+        float off = vSea.x;
+        if (abs(uQuiet) > 0.5) off = min(off, (vSea.w - 0.1) * 4.0 + 9.0 * clamp(-vStream.z * 4.0, 0.0, 1.0));
+        float uneven = 0.25 * sin(vPlace.x * 2.3 + 1.8 * sin(vPlace.y * 1.9));
+        // Beyond the solid ice float broken plates, smaller and further apart the further out. A storm breaks up more.
+        float reach = (2.1 + 1.6 * (grainAt(vPlace * 0.45 + 60.0) - 0.5)) * (1.0 - 0.35 * uHeave);
+        if (off < reach + 0.4) {
+          vec2 p = vPlace * 2.3 + 0.35 * vec2(sin(uTime * 0.05), cos(uTime * 0.037)) + 0.3 * vec2(grainAt(vPlace * 1.3), grainAt(vPlace * 1.3 + 40.0));
+          vec2 cell = floor(p);
+          float first = 9.0, second = 9.0, luck = 0.0;
+          for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+            vec2 at = cell + vec2(float(i), float(j));
+            float own = speck(at);
+            vec2 middle = at + 0.5 + 0.36 * vec2(sin(uTime * 0.11 + own * 40.0), cos(uTime * 0.09 + own * 70.0));
+            float away = distance(p, middle);
+            if (away < first) { second = first; first = away; luck = own; } else second = min(second, away);
+          }
+          float far = smoothstep(0.3, reach, off);
+          float gap = 0.05 + 0.4 * far;
+          floe = smoothstep(gap, gap + 0.07, second - first) * step(far * 0.75, luck) * smoothstep(reach + 0.1, reach - 0.3, off) * vSea.z * smoothstep(0.2, 0.7, ice);
+          diffuseColor.rgb *= 1.0 - 0.18 * (1.0 - floe) * vSea.z * ice * smoothstep(reach, 0.3, off); // dark water between them
+        }
+        ice *= 1.0 - vSea.z * smoothstep(0.25, 0.5, off + uneven + 0.2 * uHeave);
+      }
+      ice = max(ice, floe * 0.93);
       if (ice > 0.0) {
         float line = abs(sin(vPlace.x * 1.3 + 1.7 * sin(vPlace.y * 1.1)) + 0.6 * sin(vPlace.y * 2.3 - vPlace.x));
         vec3 frozen = vec3(0.5, 0.69, 0.79) + 0.2 * smoothstep(0.045, 0.0, line);
         float drifted = 0.5 + 0.5 * sin(vPlace.x * 1.1 + 2.0 * sin(vPlace.y * 0.6 + 1.0));
         frozen = mix(frozen, vec3(0.9, 0.95, 1.0), smoothstep(0.55, 0.9, drifted) * uSnow * 0.8);
+        frozen = mix(frozen, vec3(0.8, 0.89, 0.94), 0.7 * floe);
         diffuseColor.rgb = mix(diffuseColor.rgb, frozen * cloudShade(vPlace), ice);
       }
-      if (uRain > 0.0 && ice < 0.4) {
-        for (int i = 0; i < 2; i++) {
-          vec2 at = vPlace * 4.6 + float(i) * 0.5;
+      // Three layers that lie at odd angles to each other. In each, a drop falls anywhere in its
+      // square, at a moment and a pace of its own, and mostly there is none. So no rows can be seen.
+      if (uRain > 0.0 && ice < 0.4 && close > 0.01) {
+        for (int i = 0; i < 3; i++) {
+          float n = float(i), angle = 0.5 + n * 1.13;
+          vec2 at = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * vPlace * (2.1 + 0.37 * n) + n * 13.7;
           vec2 cell = floor(at);
-          float luck = fract(sin(dot(cell, vec2(12.99, 78.23)) + float(i)) * 437.58);
-          float age = uTime * 1.3 + luck * 9.0;
-          float again = fract(sin(floor(age) * 7.7 + luck * 90.0) * 91.7);
-          age = fract(age);
-          float away = distance(fract(at), vec2(0.35 + 0.3 * luck, 0.35 + 0.3 * again));
-          float ring = smoothstep(0.07, 0.0, abs(away - age * 0.32)) * (1.0 - age);
-          if (again < uRain) diffuseColor.rgb += ring * 0.2;
+          float luck = speck(cell + n * 31.0);
+          float age = uTime * (0.55 + 0.6 * speck(cell + 47.0 + n)) + luck * 9.0, turn = floor(age);
+          vec2 fall = cell + vec2(mod(turn, 61.0) * 1.7, mod(turn, 53.0) * 2.3) + n * 19.0; // new chances every time
+          age = (age - turn) * 1.7;
+          float wide = 0.09 + 0.09 * speck(fall + 5.0);
+          float away = distance(at - cell, 0.19 + 0.62 * vec2(speck(fall + 11.0), speck(fall + 23.0)));
+          float ring = smoothstep(0.028, 0.0, abs(away - age * wide)) * max(0.0, 1.0 - age);
+          if (speck(fall + 37.0) < 0.25 + 0.4 * uRain) diffuseColor.rgb += ring * 0.24 * close;
         }
       }`,
   });
@@ -430,14 +638,15 @@ export function createMaterials() {
     fragmentTop: 'uniform float uTime, uNight; varying vec3 vStream; varying vec2 vPlace; varying float vWet, vMove; float speck(float n) { return fract(sin(n * 12.99) * 437.58); }',
     start: `
       if (waveDepth(vPlace) < 0.0) discard;
-      float strand = floor(vStream.y * 16.0);
+      float salt = step(1.5, vStream.z); // the edge of the sea: broader, slower and softer
+      float strand = floor(vStream.y * mix(16.0, 11.0, salt));
       float winter = seasonsAt(patchLuck(vPlace * 1.7)).w;
-      float falling = sqrt(vStream.x) * 3.2 - uTime * 1.5 * mix(1.0, 0.35, winter);
+      float falling = sqrt(vStream.x) * mix(3.2, 2.4, salt) - uTime * mix(1.5 * mix(1.0, 0.35, winter), 0.75, salt);
       float piece = speck(strand + floor(falling * 2.2 + speck(strand) * 5.0) * 7.0);
-      if (vWet < 0.02 || piece < vStream.x * 1.25 - 0.22 + (1.0 - vMove) * 0.25) discard;`,
+      if (vWet < 0.02 || piece < vStream.x * 1.25 - mix(0.22, 0.4, salt) + (1.0 - vMove) * 0.25) discard;`,
     drabColour: `
       diffuseColor.rgb *= 0.86 + 0.24 * piece;
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.93, 0.98), winter * 0.5) * cloudShade(vPlace) * (1.0 - 0.25 * uGloom);`,
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.93, 0.98), winter * 0.5 * (1.0 - salt)) * (1.0 - salt * 0.85 * smoothstep(0.1, 0.85, vStream.x)) * cloudShade(vPlace) * (1.0 - 0.25 * uGloom);`,
     emissive: 'totalEmissiveRadiance += shineAt(vPlace) + diffuseColor.rgb * vec3(0.16, 0.2, 0.22) * (1.0 - 0.75 * uNight) + diffuseColor.rgb * auroraOn(vPlace);',
   });
 
@@ -455,14 +664,17 @@ export function createMaterials() {
         attribute float sway;
         attribute float glow;
         attribute float paint;
-        attribute vec3 pose;
+        attribute vec4 pose;
         attribute float hover;
         uniform float uNight;
         varying vec2 vPlace;
         ${AT_HOME}
         ${GROWING}
         ${PULSE}
+        ${CHANCE}
         ${SWELL}
+        ${SURGE}
+        uniform vec2 uOut;
         uniform float uWindows;
         uniform vec3 uRoofs[${COLOURS.roof.length}];
         varying vec3 vLamp;
@@ -480,7 +692,7 @@ export function createMaterials() {
         grow(transformed, year);
         vGlow = glow;
         vPlace = instanceMatrix[3].xz + position.xz * 0.5;
-        if (glow < -1.5 || pose != vec3(0.0)) { // an animal
+        if (glow < -1.5 || (pose.xyz != vec3(0.0) && hover < 4.5)) { // an animal
           float own = float(gl_InstanceID) * 1.7;
           if (glow > -3.5 && glow < -1.5) { // legs swing from the hip, and fold away under a lying animal
             transformed.x += (0.09 - transformed.y) * pose.x * (glow > -2.5 ? 0.75 : -0.75);
@@ -498,8 +710,10 @@ export function createMaterials() {
         vec3 place = instanceMatrix[3].xyz;
         vLamp = vec3(1.0, 0.62, 0.22);
         if (glow > 0.65 && glow < 1.5) {
-          vec3 who = vec3(place.x, floor((glow - 0.7) * 1000.0 + 0.5) * 3.0, place.z);
-          float busy = 0.5 + chance(vec3(place.z, 41.0, place.x)); // some houses are livelier
+          // Who lives there follows from the place, but a boat keeps its own number: it moves.
+          vec2 owner = hover > 4.5 ? vec2(float(gl_InstanceID) * 3.0 + 5.0, 7.0) : place.xz;
+          vec3 who = vec3(owner.x, floor((glow - 0.7) * 1000.0 + 0.5) * 3.0, owner.y);
+          float busy = 0.5 + chance(vec3(owner.y, 41.0, owner.x)); // some houses are livelier
           float taste = chance(who + 19.0);
           if (!isOn(who, uWindows * busy, ${HOMES.windowChanges.toFixed(1)}, uTime)) vLamp *= 0.0;
           else if (taste > 0.95) vLamp = vec3(0.35, 0.55, 0.85); // the cool light of a screen
@@ -528,7 +742,21 @@ export function createMaterials() {
           transformed.x += 0.02 * sin(uTime * 7.0) * position.y * 4.0;
           transformed.y *= mix(0.45, 1.0, uLight);
         }
-        if (hover > 3.5) { // a water lily follows the water under it
+        if (hover > 4.5) { // a boat rides on the waves of the sea; pose is where it is, its speed, and how free the water is
+          if (hover > 5.5) { // foam that is left behind, spreads and melts away
+            float age = fract(uTime * 0.45 + fract(hover) * 1.7);
+            float number = floor((hover - 6.0) / 0.13 + 0.5); // see the slivers in harbourshapes.js
+            float middle = (mod(number, 2.0) > 0.5 ? 1.0 : -1.0) * (0.03 + mod(number, 3.0) * 0.022);
+            transformed.x = middle * (1.0 + 2.2 * age) + (transformed.x - middle) * sin(3.1416 * sqrt(age)) * 1.3; // each one melts away as it widens the trail
+            transformed.z -= age * (0.35 + 0.5 * pose.z);
+            vColor.rgb = mix(vec3(0.7, 0.86, 0.9), vec3(0.14, 0.4, 0.55), smoothstep(0.1, 0.9, age));
+            transformed *= step(0.25, pose.z);
+          }
+          vec2 at = (instanceMatrix * vec4(transformed, 1.0)).xz, off = at - instanceMatrix[3].xz;
+          vec4 here = vec4(pose.x + dot(off, uOut), pose.y + dot(off, vec2(-uOut.y, uOut.x)), 1.0, pose.w);
+          float open = 1.0 - seasonsAt(patchLuck(place.xz * 1.7)).w * (1.0 - smoothstep(0.3, 1.0, pose.x));
+          transformed.y += (hover > 5.5 ? 0.022 : 0.0) + uMove * open * surge(here, at) / length(instanceMatrix[1].xyz);
+        } else if (hover > 3.5) { // a water lily follows the water under it
           transformed.y += uMove * swell((instanceMatrix * vec4(transformed, 1.0)).xz);
         } else if (hover > 0.5) {
           // A ruined island falls while its new drawing appears.
@@ -616,8 +844,8 @@ export function createMaterials() {
     groundShadow, ground, road, water, falls, models, smoke, glow, homeGlow, pulse, shadow,
     // The eight roof colours of the land being drawn.
     setRoofs(list) { list.forEach((hex, i) => roofs[i].setHex(hex)); },
-    // `picture` comes from drawStones.
-    setStones(picture) { stones.value?.dispose(); stones.value = picture; },
+    // `picture` comes from drawStones, and then the way out to sea, if there is one.
+    setStones(picture, [x, z] = [1, 0], calm = false) { quiet.value = Number(calm); stones.value?.dispose(); stones.value = picture; out.value.set(x, z); },
     hasWave: () => wave.value.w !== 0,
     // `power` goes from 0 to 1: a full recovery makes the edge stronger.
     setWave(x, z, radius, side, width = 1, power = 0) {
@@ -686,14 +914,23 @@ export function drawStarts(tiles, startOf) {
   return picture;
 }
 
-// Puts the stones of the river in a picture, one for each tile, for AROUND_STONES.
+// Puts what stands in moving water in a picture with a few layers, one spot for each tile:
+// first the stones of the river, for AROUND_STONES, and then the rocks in the sea, for AROUND_ROCKS.
 export function drawStones({ props }) {
   const stones = props.filter(({ wake }) => wake);
   const middle = stones.reduce((most, { home: [x, z] }) => Math.max(most, Math.abs(x), Math.abs(z)), 0) + 2;
   const size = middle * 2 + 1;
-  const data = new Float32Array(size * size * 4);
-  for (const { x, z, home, wake } of stones) data.set([x, z, wake.size * wake.flow, wake.way], ((home[1] + middle) * size + home[0] + middle) * 4);
-  const picture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.FloatType);
+  const data = new Float32Array(size * size * 4 * 5);
+  const spot = (x, z, layer) => ((z + middle + layer * size) * size + x + middle) * 4;
+  for (const { x, z, home: [hx, hz], wake } of stones) {
+    if (!wake.rock) {
+      data.set([x, z, wake.size * wake.flow, wake.way], spot(hx, hz, 0));
+      continue;
+    }
+    data.set([...(wake.at ?? [x, z]), wake.size, wake.way], spot(hx, hz, wake.rock));
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) data[spot(hx + dx, hz + dz, 4)] = 1;
+  }
+  const picture = new THREE.DataTexture(data, size, size * 5, THREE.RGBAFormat, THREE.FloatType);
   picture.needsUpdate = true;
   return picture;
 }

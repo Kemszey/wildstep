@@ -7,9 +7,16 @@
 import { BLOOMS, COLOURS, CROP_NAMES, GROWTH, HOUSES, NATURE, NEW_NAMES, PALETTES, SUMMER_FLOWERS, WOODS } from './settings.js';
 import { describeRiver, planRiver } from './rivers.js';
 import { planRift } from './rift.js';
+import { planSea } from './sea.js';
 import { randomAt } from './world.js';
 
 const pick = (list, amount) => list[Math.floor(amount * list.length)];
+
+// A land has a rift, or the sea, or neither. Both would be in each other's way.
+function planLandmarks(seed) {
+  const { river, rift } = planRift(seed, planRiver(seed));
+  return rift ? { river, rift, sea: null } : { rift, ...planSea(seed, river) };
+}
 
 export function natureOf(seed) {
   const luck = (i) => randomAt(seed, i, 0, 400);
@@ -26,7 +33,7 @@ export function natureOf(seed) {
     bloom: pick(Object.keys(BLOOMS), luck(5)),
     summer: pick(Object.keys(SUMMER_FLOWERS), luck(6)),
     crops: ['pasture', ...crops.slice(0, 3)],
-    ...planRift(seed, planRiver(seed)), // `river`, and `rift` in some lands
+    ...planLandmarks(seed), // `river`, and `rift` or `sea` in some lands
   };
 }
 
@@ -77,6 +84,7 @@ function groundColours({ grass, soil, rock, water }, bloom) {
     marsh: all(grass, 0x4d5a34, 0.55),
     meadow: all(grass, bloom, 0.2),
     turf: all(grass, 0x2f4a20, 0.35),
+    sand: COLOURS.beach,
     tuft: [mixHex(grass[0], 0x2f6a2a, 0.35), mixHex(grass[1], 0x2f6a2a, 0.2), mixHex(grass[3], 0xffffff, 0.12)],
     paving: all(COLOURS.paving, rock[0], 0.35),
   };
@@ -99,5 +107,5 @@ export function styleOf(nature) {
 // In words, for the test panel.
 const called = (name) => NEW_NAMES[name] ?? name;
 export const describe = (nature) => (nature
-  ? `${NATURE.leans[nature.main].name}, some ${NATURE.leans[nature.second].name.toLowerCase()}\n  colours ${nature.colours}, trees ${nature.woods}, houses ${nature.houses}\n  meadows of ${called(nature.bloom)}, summers of ${nature.summer}\n  fields: ${nature.crops.map(called).join(', ')}\n  river: ${describeRiver(nature.river)}\n  rift: ${nature.rift ? nature.river.main.ends === undefined ? 'yes' : 'yes, and the river falls in' : 'none'}`
+  ? `${NATURE.leans[nature.main].name}, some ${NATURE.leans[nature.second].name.toLowerCase()}\n  colours ${nature.colours}, trees ${nature.woods}, houses ${nature.houses}\n  meadows of ${called(nature.bloom)}, summers of ${nature.summer}\n  fields: ${nature.crops.map(called).join(', ')}\n  river: ${describeRiver(nature.river)}\n  rift: ${nature.rift ? nature.river.main.ends === undefined ? 'yes' : 'yes, and the river falls in' : 'none'}\n  sea: ${nature.sea ? `${nature.sea.coast}${nature.river.main.ends === undefined ? '' : ', and the river runs into it'}` : 'none'}`
   : 'none');

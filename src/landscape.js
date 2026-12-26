@@ -1,10 +1,14 @@
 // Works out the shape of the land and every tree, house and flower on it.
 // Everything follows from the seed and what has grown, so it always comes out the same.
-import { ANOMALIES, BLOOMS, COLOURS, LAND, NATURE, PALETTES, SUMMER_FLOWERS, WOODS } from './settings.js';
+import { ANOMALIES, BLOOMS, COLOURS, LAND, NATURE, PALETTES, SEA, SUMMER_FLOWERS, WOODS } from './settings.js';
 import { natureOf, natureOn, paletteOf, styleOf } from './nature.js';
 import { riverOf } from './rivers.js';
 import { riftOf } from './rift.js';
+import { seaOf } from './sea.js';
 import { hiddenBy, inwards, wallAt } from './cliffs.js';
+import { coastOf, RIM } from './coast.js';
+import { placesBy } from './harbours.js';
+import { LIGHTHOUSES } from './harbourshapes.js';
 import { BRIDGE_STYLES, bridgeSpan } from './bridges.js';
 import { GORGE_STYLES } from './gorgebridges.js';
 import { createWorld, randomAt, SIDES, tileKey } from './world.js';
@@ -34,11 +38,25 @@ Object.assign(CROPS, {
 
 const DEAD_TREES = { pine: 'pine-dead', spruce: 'pine-dead', larch: 'pine-dead', round: 'round-dead', oak: 'round-dead', willow: 'round-dead', birch: 'birch-dead', poplar: 'birch-dead' };
 
+const GIANTS = /^(redwood|sequoia|giant)/;
+const TREES = /^(redwood|sequoia|giant|pine|spruce|larch|round|oak|willow|birch|poplar)/;
+
 export const pick = (list, amount) => list[Math.floor(amount * list.length)];
+
+// What stands in a harbour, by the size of its town. The numbers say how far to one side of the
+// middle; those of a pier also how long it is, in half tiles.
+const HARBOURS = [
+  { wide: 1.9, piers: [[0, 3]], houses: [-0.95], more: [['boat-up', 0.8, -0.5], ['nets', 1.5, -0.8]], boats: ['row', 'row'] },
+  { wide: 3, piers: [[0, 5]], houses: [-2.4, -1.65, -0.9, 1], more: [['nets', 1.85, -0.75], ['boat-up', 2.6, -0.45], ['cargo', 0.42, -0.35], ['nets', -3.1, -0.85]], boats: ['fishing', 'row', 'fishing', 'row'] },
+  { wide: 3.7, piers: [[0, 6], [2.35, 4]], houses: [-3.05, -2.35, -1.65], stores: ['warehouse-a', 0.55, 'warehouse-c', 1.45], quays: [-0.3, 0.7, 1.7, 2.7], cranes: [['crane-wood', 1.1]], more: [['nets', -3.75, -0.8], ['cargo', 2.1, -0.15], ['cargo', -0.6, -0.2], ['boat-up', 3.4, -0.6]], boats: ['cutter', 'fishing', 'sail', 'fishing', 'sail', 'row'] },
+  { wide: 4, piers: [[-2.3, 5], [0, 7], [2.3, 5]], houses: [-3.75], stores: ['warehouse-b', -2.55, 'warehouse-a', -1.75, 'warehouse-c', -0.85, 'warehouse-b', 0.7, 'warehouse-a', 1.5, 'warehouse-b', 2.4], quays: [-2.9, -1.9, -0.9, 0.1, 1.1, 2.1, 3.1], cranes: [['crane-iron', -1.15], ['crane-iron', 1.15]], more: [['cargo', -1.8, -0.12], ['cargo', 0.55, -0.15], ['cargo', 1.8, -0.12], ['boat-up', 3.9, -0.6]], boats: ['ferry', 'cutter', 'cutter', 'fishing', 'fishing', 'sail', 'sail', 'fishing'] },
+];
+const BOAT_SIZES = { row: [0.46, 0.19], fishing: [0.72, 0.27], sail: [0.68, 0.23], cutter: [0.98, 0.33], ferry: [1.3, 0.42] };
+const HULLS = [0xb5453a, 0x2f6f8f, 0x3f7a5a, 0xe9e4d6, 0xd9a441, 0x34495e, 0x8a4a6a, 0x5fa3b0, 0xf1ece0];
 
 // Past being dim: lights out, nothing moves, weeds take over.
 const isNeglected = (stage) => stage === 'weeds' || stage === 'ruins';
-export const isWater = (tile) => tile?.kind === 'water' || tile?.kind === 'river';
+export const isWater = (tile) => tile?.kind === 'water' || tile?.kind === 'river' || tile?.kind === 'sea';
 
 // `nature` is the character of the land. Things from before it had one look as they did.
 export function createLandscape(seed, things, cleared = [], nature = natureOf(seed)) {
@@ -76,6 +94,17 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       if (tile.kind !== 'grass' || !rift.has(tileKey(tile.x, tile.z))) continue;
       tile.kind = 'rift';
       tile.mouth = river.isWet(tile.x, tile.z); // here the river comes to its edge
+    }
+  }
+  // The same goes for the sea, and the beach along it.
+  const sea = seaOf(nature?.sea);
+  if (sea.exists) {
+    for (const tile of tiles.values()) {
+      if (tile.kind !== 'grass' || !sea.has(tileKey(tile.x, tile.z))) continue;
+      const near = sea.isletAt(tile.x, tile.z);
+      if (sea.isSea(tile.x, tile.z)) tile.kind = 'sea';
+      else if (near?.deep >= 0) Object.assign(tile, { kind: 'beach', islet: near });
+      else if (!river.isWet(tile.x, tile.z)) tile.kind = 'beach';
     }
   }
   if (river.exists) for (const tile of tiles.values()) if (tile.kind === 'grass' && river.isWet(tile.x, tile.z)) tile.kind = 'river';
@@ -170,22 +199,175 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
     return NATURE.mountainHeight * Math.tanh((0.62 * depth ** 1.2) / NATURE.mountainHeight) * (0.94 + wave * 0.24 + random(x, z, 12) * 0.1);
   }
 
+  // How much higher the ground is behind the cliffs. An old lake stays on level ground.
+  const coast = coastOf(sea, nature?.river);
+  // The bays that the seed has planned for harbours, and those where one has been built.
+  const { bays, light } = placesBy(sea, river);
+  const harbours = things.flatMap(({ harbour }) => (harbour ? [harbour] : []));
+  const lighthouse = things.find((thing) => thing.lighthouse)?.lighthouse;
+  const lights = [light, lighthouse].filter(Boolean); // the island planned for it, and where it stands
+  // Where a place is in a bay: to the side of its middle, and out to sea.
+  const inBay = ([bx, bz, way], x, z) => [(z - bz) * Math.cos(way) - (x - bx) * Math.sin(way), (x - bx) * Math.cos(way) + (z - bz) * Math.sin(way)];
+  const isBay = (x, z) => bays.some((bay) => { const [side, out] = inBay(bay, x, z); return Math.abs(side) < 4.4 && out > -1.8 && out < 5.6; });
+  const sizeOfHarbour = ({ bay: [bx, bz], village }) => {
+    const town = townOf.get(village);
+    const away = town ? Math.min(...town.spots.map(([sx, sz]) => Math.hypot(sx - bx, sz - bz))) : 99;
+    return Math.min(town?.level ?? 0, away > SEA.harbour.grownWithin ? VILLAGE : 3);
+  };
+  const isHarbour = (x, z) => harbours.some((harbour) => { const [side, out] = inBay(harbour.bay, x, z); return Math.abs(side) < HARBOURS[sizeOfHarbour(harbour)].wide + 0.3 && out > -1.45; });
+  function cliffHeight(x, z) {
+    const high = coast.heightAt(x, z);
+    if (!high) return 0;
+    let nearest = 3.2;
+    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+      const [tx, tz] = [Math.round(x) + dx, Math.round(z) + dz];
+      if (tileAt(tx, tz)?.kind === 'water') nearest = Math.min(nearest, Math.hypot(tx - x, tz - z));
+    }
+    return high * Math.max(0, Math.min(1, (nearest - 1.2) / 2));
+  }
+  const lifts = new Map(); // corner -> that height
+  function liftOf(x, z) {
+    const key = tileKey(x, z);
+    if (!lifts.has(key)) lifts.set(key, coast.exists ? cliffHeight(...nudged(x, z)) : 0);
+    return lifts.get(key);
+  }
+
+  // The part of it that is left at a place close to the sea. Only where there is a real wall does the
+  // land stay high up to its edge; elsewhere it comes down to the sand by itself, without a step.
+  const HIGHEST = -1.75;
+  function riseAt(x, z, lift) {
+    if (!lift) return 0;
+    const deep = sea.mainland(x, z);
+    if (deep <= HIGHEST) return lift;
+    const t = Math.min(1, Math.max(0, (-RIM - deep) / (-RIM - HIGHEST)));
+    const wall = coast.wallAt(x, z);
+    return lift * (wall + (1 - wall) * t * t * (3 - 2 * t));
+  }
+
+  // Low dunes between the beach and the grass, higher in some places.
+  function duneHeight(x, z) {
+    if (sea.isletAt(x, z)?.deep > -1.2 || isBay(x, z)) return 0;
+    const away = (sea.inside(x, z) + SEA.beach + 0.45) / 0.6;
+    if (Math.abs(away) > 2.5) return 0;
+    const s = sea.along(x, z);
+    return SEA.duneHeight * Math.exp(-away * away) * (0.45 + 0.4 * Math.sin(s * 0.8 + 1.5 * Math.sin(s * 0.31)) + 0.3 * random(Math.round(x + 0.5), Math.round(z + 0.5), 16));
+  }
+
   // Tile corners are nudged so the land looks natural. Neighbouring tiles
   // share the same nudged corner, so there are never cracks between them.
+  const nudged = (x, z) => [x - 0.5 + (random(x, z, 2) - 0.5) * 0.45, z - 0.5 + (random(x, z, 4) - 0.5) * 0.45];
+  // The outer edge of the sea is one flowing line, not a stair of tiles: each corner there
+  // moves towards the middle of the ones before and after it.
+  const isSeaEdge = (x, z) => {
+    const around = [[x, z], [x - 1, z], [x, z - 1], [x - 1, z - 1]].map((tile) => tileAt(...tile));
+    return around.some((tile) => !tile) && around.some((tile) => tile) && around.every((tile) => !tile || tile.kind === 'sea');
+  };
+  const edgesAt = (x, z) => [[1, 0, x, z, x, z - 1], [-1, 0, x - 1, z, x - 1, z - 1], [0, 1, x, z, x - 1, z], [0, -1, x, z - 1, x - 1, z - 1]]
+    .filter(([, , ax, az, bx, bz]) => Boolean(tileAt(ax, az)) !== Boolean(tileAt(bx, bz))).map(([dx, dz]) => [x + dx, z + dz]);
+  function seaEdge(x, z) {
+    const own = nudged(x, z);
+    const sides = edgesAt(x, z);
+    if (sides.length !== 2) return own;
+    let [sumX, sumZ, total] = [own[0], own[1], 1];
+    const walks = sides.map((side) => ({ before: [x, z], at: side }));
+    for (const weight of [0.95, 0.8, 0.6, 0.35]) {
+      // Both ways equally far, or it would pull the edge to one side.
+      if (!walks.every(({ at }) => at && isSeaEdge(...at))) break;
+      for (const walk of walks) {
+        const [px, pz] = nudged(...walk.at);
+        sumX += px * weight; sumZ += pz * weight; total += weight;
+        const next = edgesAt(...walk.at).filter(([nx, nz]) => nx !== walk.before[0] || nz !== walk.before[1]);
+        [walk.before, walk.at] = [walk.at, next.length === 1 ? next[0] : null];
+      }
+    }
+    const [mx, mz] = [sumX / total - own[0], sumZ / total - own[1]];
+    const share = Math.min(1, 0.6 / (Math.hypot(mx, mz) || 1));
+    return [own[0] + mx * share, own[1] + mz * share];
+  }
   const corners = new Map();
   function corner(x, z) {
     const key = tileKey(x, z);
     if (!corners.has(key)) {
+      const [px, pz] = sea.exists && isSeaEdge(x, z) ? seaEdge(x, z) : nudged(x, z);
       corners.set(key, [
-        x - 0.5 + (random(x, z, 2) - 0.5) * 0.45,
-        (random(x, z, 3) - 0.5) * 0.14 + hillHeight(x, z) + mountainHeight(x, z),
-        z - 0.5 + (random(x, z, 4) - 0.5) * 0.45,
+        px,
+        (random(x, z, 3) - 0.5) * 0.14 + hillHeight(x, z) + mountainHeight(x, z) + (sea.exists ? duneHeight(x - 0.5, z - 0.5) * Math.max(0, 1 - liftOf(x, z) * 3) : 0) + liftOf(x, z),
+        pz,
       ]);
     }
     return corners.get(key);
   }
   const cornersOf = (x, z) => [corner(x, z), corner(x + 1, z), corner(x + 1, z + 1), corner(x, z + 1)];
 
+  // The edge where the sea falls into the dark, on the sides that we see: straight pieces, each
+  // with how far along the edge it begins. Built once, and sorted by tile so that it is quick to search.
+  let rim = null;
+  const turned = (a, b) => 1.2 * Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1])));
+  function findRim() {
+    rim = { pieces: new Map(), near: new Map() };
+    if (!sea.exists) return rim;
+    const from = new Map();
+    const led = new Set();
+    for (const { x, z, kind } of tiles.values()) {
+      if (kind !== 'sea') continue;
+      const places = [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]];
+      SIDES.forEach(([dx, dz], side) => {
+        if (tileAt(x + dx, z + dz)) return;
+        const [here, next] = [places[side], places[(side + 1) % 4]];
+        const [p, q] = [corner(...here), corner(...next)];
+        const [ex, ez] = [q[2] - p[2], p[0] - q[0]];
+        // The flowing edge turns its sides, so what counts is the way each really faces.
+        if ((ex + ez) * Math.sign(ex * dx + ez * dz) / Math.hypot(ex, ez) <= -0.2) return;
+        const long = Math.hypot(ex, ez);
+        const way = [-ez / long, ex / long]; // along it
+        const left = Math.sign(way[1] * dx - way[0] * dz); // which side of it the sea is on
+        const piece = { x, z, side, p, q, next: tileKey(...next), long, way, back: [-way[1] * left, way[0] * left], begin: 0 };
+        from.set(tileKey(...here), piece);
+        led.add(piece.next);
+        rim.pieces.set(`${x},${z},${side}`, piece);
+      });
+    }
+    // Measures along the edge, from each end of it.
+    // Where it bends away from the sea, the bend counts too: the streaks fan out there.
+    const done = new Set();
+    const follow = (piece, begin) => {
+      for (; piece && !done.has(piece); piece = from.get(piece.next)) {
+        piece.begin = begin;
+        done.add(piece);
+        begin += piece.long;
+        const next = from.get(piece.next);
+        if (next && next.way[0] * piece.back[0] + next.way[1] * piece.back[1] < 0) begin += turned(piece.back, next.back);
+      }
+    };
+    for (const [key, piece] of from) if (!led.has(key)) follow(piece, 0);
+    for (const piece of rim.pieces.values()) follow(piece, 0);
+    for (const piece of rim.pieces.values()) {
+      for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+        const key = tileKey(piece.x + dx, piece.z + dz);
+        if (!rim.near.has(key)) rim.near.set(key, []);
+        rim.near.get(key).push(piece);
+      }
+    }
+    return rim;
+  }
+  const edgePiece = (x, z, side) => (rim ?? findRim()).pieces.get(`${x},${z},${side}`);
+  // How far a place is from that edge, and how far along it. Null if it is not close. `clear` goes
+  // to 0 where two parts of the edge are equally near, because the streaks of one end there.
+  function edgeNear(x, z) {
+    const spots = ((rim ?? findRim()).near.get(tileKey(Math.round(x), Math.round(z))) ?? []).map(({ p, long, way, back, begin }) => {
+      const [fromX, fromZ] = [x - p[0], z - p[2]];
+      const on = fromX * way[0] + fromZ * way[1];
+      const t = Math.max(0, Math.min(long, on));
+      const [ax, az] = [fromX - way[0] * t, fromZ - way[1] * t];
+      const away = Math.hypot(ax, az);
+      const fan = away < 0.001 || t === on ? 0 : turned(back, [ax / away, az / away]);
+      return { away, along: begin + t + (on < 0 ? -fan : fan) };
+    });
+    if (!spots.length) return null;
+    const best = spots.reduce((a, b) => (b.away < a.away ? b : a));
+    const rival = spots.reduce((least, { away, along }) => (Math.abs(along - best.along) > Math.min(1.1, 0.5 + 0.9 * best.away) ? Math.min(least, away) : least), Infinity);
+    return { ...best, clear: Math.min(1, Math.max(0, (rival - best.away) / 0.35 - 0.3)) };
+  }
   // Shores. How wet a place is follows from the water around it, blurred, with some
   // slow waves added. So shorelines curve freely instead of following the tiles.
   // `u` and `v` go from 0 to 1 between the corners of a tile. The answer is 0 at the
@@ -200,9 +382,10 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       const near = [];
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (tileAt(x + dx, z + dz)?.kind === 'water') near.push([dx, dz]);
       const flows = river.wetAt(x, z) > -0.6;
+      const salty = sea.inside(x, z) > -2.8 || sea.isletAt(x, z)?.deep > 0; // the coast has a course of its own as well
       const wetness = (u, v) => {
         const [px, pz] = [x - 0.5 + u, z - 0.5 + v];
-        const stream = river.exists ? Math.max(0, 0.56 + river.wetAt(px, pz)) : 0;
+        const stream = (river.exists ? Math.max(0, 0.56 + river.wetAt(px, pz)) : 0) + (salty ? Math.max(0, 0.56 + sea.wetAt(px, pz)) : 0);
         const lake = near.reduce((sum, [dx, dz]) => sum + blur(Math.abs(u - 0.5 - dx)) * blur(Math.abs(v - 0.5 - dz)), 0);
         return lake + stream - 0.56 + Math.min(1, lake * 6) * (1 - Math.min(1, stream * 3)) * (
           0.09 * Math.sin(px * 1.25 + bends[0] + 1.3 * Math.sin(pz * 0.8 + bends[1]))
@@ -215,11 +398,13 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       const wetnessIn = (u, v) => wetness(u, v) + middle * 16 * u * (1 - u) * v * (1 - v);
       // A lake never reaches the edge of the rift. Only the river does.
       const kept = near.length && rift.near(x, z) && !flows;
-      shores.set(key, !near.length && !flows ? null : !kept ? wetnessIn
+      shores.set(key, !near.length && !flows && !salty ? null : !kept ? wetnessIn
         : (u, v) => Math.min(wetnessIn(u, v), -0.6 * (rift.inside(x - 0.5 + u, z - 0.5 + v) + 0.2)));
     }
     return shores.get(key);
   }
+  // Whether a place lies in front of the edge of the rock, and so down at the water.
+  const isBelow = (x, z) => sea.mainland(x, z) > -RIM;
   // The ground slopes down to the water, and on to a shallow bed.
   const sloped = (height, wet) => (wet <= -0.25 ? height
     : wet < 0 ? height + (LAND.waterLevel - height) * (1 + wet / 0.25) : LAND.waterLevel - Math.min(0.1, wet * 0.35));
@@ -227,17 +412,20 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
   // The height and wetness of a place if it is on this tile, or null.
   function placeOn(x, z, tx, tz, slack) {
     const [a, b, c, d] = cornersOf(tx, tz);
-    for (const [p, q, r] of [[a, d, c], [a, c, b]]) {
+    const [la, lb, lc, ld] = coast.exists ? [liftOf(tx, tz), liftOf(tx + 1, tz), liftOf(tx + 1, tz + 1), liftOf(tx, tz + 1)] : [0, 0, 0, 0];
+    for (const [p, q, r, lp, lq, lr] of [[a, d, c, la, ld, lc], [a, c, b, la, lc, lb]]) {
       const area = (q[2] - r[2]) * (p[0] - r[0]) + (r[0] - q[0]) * (p[2] - r[2]);
       const s = ((q[2] - r[2]) * (x - r[0]) + (r[0] - q[0]) * (z - r[2])) / area;
       const t = ((r[2] - p[2]) * (x - r[0]) + (p[0] - r[0]) * (z - r[2])) / area;
       const last = 1 - s - t;
       if (s < -slack || t < -slack || last < -slack) continue;
-      const height = s * p[1] + t * q[1] + last * r[1];
+      const lift = s * lp + t * lq + last * lr;
+      const height = s * p[1] + t * q[1] + last * r[1] - lift;
+      const up = lift && !isBelow(x, z) ? riseAt(x, z, lift) : 0;
       const wet = shoreOf(tx, tz);
-      if (!wet) return { height, wet: -1 };
+      if (!wet) return { height: height + lift, wet: -1 };
       const own = r === c ? wet(last, t + last) : wet(t + last, t);
-      return { height: sloped(height, own), wet: own };
+      return { height: sloped(height, own) + up + sea.domeAt(x, z), wet: own, up };
     }
     return null;
   }
@@ -322,8 +510,10 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
   // `home` is the tile a thing belongs to, if it is not the one it stands on.
   function put(model, x, z, options = {}) {
     const [hx, hz] = options.home ?? [Math.round(x), Math.round(z)];
+    // Trees step aside for the lighthouse, so that it can be seen from far away.
+    if (lighthouse && TREES.test(model) && Math.hypot(x - lighthouse[0], z - lighthouse[1]) < (GIANTS.test(model) ? 3.6 : 2)) return;
     // What stands on land keeps its feet dry: it moves towards the middle of its tile.
-    if (shoreOf(Math.round(x), Math.round(z)) && !isWater(tileAt(hx, hz)) && !AT_WATER.includes(model) && !model.includes(':')) {
+    if (!options.atSea && shoreOf(Math.round(x), Math.round(z)) && !isWater(tileAt(hx, hz)) && !AT_WATER.includes(model) && !model.includes(':')) {
       for (let i = 0; i < 6 && isWet(x, z); i++) {
         [x, z] = [x + (hx - x) * 0.3, z + (hz - z) * 0.3];
         options = { ...options, y: undefined };
@@ -343,8 +533,9 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       colour: options.colour ?? 0xffffff,
       small: options.small ?? false,
       pen: options.pen, // for animals: the tiles they may walk on
+      berth: options.berth, // for boats: which kind it is, and how it gets in and out
       floats: options.floats, // for islands: how high they are above the land
-      wake: options.wake, // for stones in a river: how the water runs around them
+      wake: options.wake, // for stones in a river or the sea: how the water runs around them
       shine: options.shine, // the colour of a light of its own
       edge: options.edge, // whether it belongs at the rift
       shineY: options.shineY, // where that light falls, if not at its foot
@@ -426,6 +617,251 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
     }
   }
 
+  // A rock in the sea, with foam around it.
+  const putRock = (x, z, px, pz, scale, model = 'sea-rock', more = {}) => put(model, px, pz, {
+    home: [x, z], small: true, y: LAND.waterLevel, scale, colour: pick(paletteOf(nature).rock, random(x, z, 585)),
+    wake: { rock: 1, size: 0.3 * scale, way: Math.atan2(-sea.out[1], -sea.out[0]) }, ...more,
+  });
+  // Where the coast among the islands is smooth rock: 1, or sand: 0.
+  const skerryAt = (s) => Math.max(0, Math.min(1, 0.8 + 1.6 * Math.sin(s * 0.31 + bends[1]) + 0.8 * Math.sin(s * 0.73 + bends[2])));
+  // At the foot of the cliffs lie rocks that have come down, and here and there a pillar or an arch still stands in the sea.
+  const CHALK = [0xfffaf0, 0xf6f0e2, 0xece8dc];
+  const stacksOn = new Map(); // tile -> the pillars and arches there
+  for (const stack of coast.stacks) {
+    const key = tileKey(...stack.home);
+    stacksOn.set(key, [...(stacksOn.get(key) ?? []), stack]);
+  }
+  function putFoot(x, z, deep, px, pz) {
+    const luck = random(x, z, 581);
+    const s = sea.along(x, z);
+    // More of them at some headlands, and hardly any in a fjord.
+    const group = Math.sin(s * 0.27 + bends[0]) + 0.6 * Math.sin(s * 0.71 + bends[3]) - (sea.mainland(x, z) - sea.open(x, z) > 1 ? 1.2 : 0);
+    if (deep < 1.6 && luck > 0.86 - 0.16 * group && sea.inside(px, pz) > 0.25) putRock(x, z, px, pz, 0.45 + random(x, z, 582) ** 2 * 1.1, 'sea-rock', { colour: pick(CHALK, random(x, z, 585)) });
+  }
+  // Short grass and cushions of pink thrift above the drop.
+  function putClifftop(x, z, stage) {
+    const small = { home: [x, z], small: true };
+    const { rock, tuft } = paletteOf(nature);
+    const holds = (place) => sea.mainland(...place) < -RIM - 0.12;
+    for (let i = 0; i < 5; i++) {
+      const place = within(x, z, 590 + i * 2, 0.95);
+      if (holds(place) && random(x, z, 600 + i) < 0.6) put('tuft', ...place, { ...small, scale: 0.6 + random(x, z, 605 + i) * 0.6, colour: pick(tuft, random(x, z, 610 + i)) });
+    }
+    if (!isNeglected(stage) && random(x, z, 615) < 0.6) {
+      const [mx, mz] = within(x, z, 616, 0.6);
+      for (let i = 0; i < 6; i++) {
+        const place = [mx + (random(x, z, 620 + i) - 0.5) * 0.4, mz + (random(x, z, 626 + i) - 0.5) * 0.4];
+        if (holds(place)) put('flower', ...place, { ...small, scale: 0.7 + random(x, z, 632 + i) * 0.35, colour: pick([0xf08fb8, 0xf7a9c8, 0xe87aa8], random(x, z, 638 + i)) });
+      }
+    }
+    const place = within(x, z, 644, 0.8);
+    if (holds(place) && random(x, z, 646) < (stage === 'ruins' ? 0.4 : 0.16)) put('rubble', ...place, { ...small, scale: 0.6 + random(x, z, 647) * 0.7, colour: pick(rock, random(x, z, 648)) });
+  }
+  const colourOfBoat = (x, z) => pick(HULLS, random(Math.round(x * 10), Math.round(z * 10), 701));
+  // Where an islander keeps a rowing boat: a short pier at the nearest shore, best on a side that we see.
+  function putLanding(x, z, ruined) {
+    let best = null;
+    for (let i = 0; i < 16; i++) {
+      const [ox, oz] = [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)];
+      let away = 0.3;
+      while (away < 5 && sea.inside(x + ox * away, z + oz * away) < 0) away += 0.1;
+      const score = away - (ox + oz) * 0.7;
+      if (sea.inside(x + ox * (away + 1), z + oz * (away + 1)) > 0.7 && (!best || score < best.score)) best = { ox, oz, away, score };
+    }
+    if (!best) return;
+    const { ox, oz, away } = best;
+    const [px, pz] = [x + ox * away, z + oz * away];
+    const home = [px + ox * 0.5, pz + oz * 0.5].map(Math.round);
+    if (!tileAt(...home)) return;
+    const turn = Math.atan2(ox, oz);
+    const { stage } = tileAt(...home);
+    put(`pier-2${ruined ? '-ruin' : stage === 'weeds' ? '-worn' : ''}`, px, pz, { home, turn, y: LAND.waterLevel, atSea: true });
+    if (stage === 'weeds' || ruined) put(`boat-row-${ruined ? 'dead' : 'worn'}`, px + ox * 0.55 - oz * 0.27, pz + oz * 0.55 + ox * 0.27, { home, turn: turn + (ruined ? 0.5 : 0), y: LAND.waterLevel, atSea: true, colour: colourOfBoat(px, pz) });
+    else put('boat-row', px + ox * 0.6 - oz * 0.27, pz + oz * 0.6 + ox * 0.27, { home, turn, y: LAND.waterLevel, atSea: true, colour: colourOfBoat(px, pz), berth: { kind: 'row', way: Math.atan2(oz, ox) } });
+  }
+
+  // A harbour grows with its town: from a pier with a boathouse to quays with cranes and a steamer.
+  const solids = []; // what boats keep away from, as [x, z, size]
+  function putHarbour(harbour) {
+    const [bx, bz, way] = harbour.bay;
+    const [ox, oz] = [Math.cos(way), Math.sin(way)];
+    const luck = (salt) => random(Math.round(bx), Math.round(bz), salt);
+    const flip = luck(700) < 0.5 ? -1 : 1; // not every harbour begins on the same side
+    const at = (side, out) => [bx - oz * side * flip + ox * out, bz + ox * side * flip + oz * out];
+    const shoreAt = (side) => { for (let out = -2.5; out < 3; out += 0.05) if (sea.inside(...at(side, out)) > 0) return out; return 0; };
+    // How the shore slants there, so that quays and houses follow it.
+    const slantAt = (side) => Math.atan(shoreAt(side + 0.4) - shoreAt(side - 0.4)) * 0.8 * flip;
+    const turn = Math.atan2(ox, oz);
+    const plan = HARBOURS[sizeOfHarbour(harbour)];
+    const quayed = (side) => (plan.quays ?? []).some((middle) => Math.abs(middle - side) < 0.6);
+    const add = (model, side, out, { ground = false, ruin = `${model}-ruin`, worn = model, ...options } = {}) => {
+      const [x, z] = at(side, out);
+      const home = [Math.round(x), Math.round(z)];
+      const tile = tileAt(...home);
+      if (!tile) return;
+      const name = tile.stage === 'ruins' ? ruin : tile.stage === 'weeds' ? worn : model;
+      if (name) put(name, x, z, { home, turn, atSea: true, y: ground ? Math.max(LAND.waterLevel + 0.02, groundAt(x, z)) : LAND.waterLevel, ...options });
+    };
+    (plan.quays ?? []).forEach((side, i) => add('quay', side, shoreAt(side) - 0.12, { turn: turn - slantAt(side), y: LAND.waterLevel + (i % 2) * 0.008 })); // never exactly level, or they flicker where they overlap
+    plan.houses.forEach((side, i) => {
+      const out = shoreAt(side) - 0.32;
+      const [x, z] = at(side, out);
+      add(`boathouse-${pick('abcd', luck(710 + i * 3))}`, side, out, {
+        turn: turn - slantAt(side) * 0.6, colour: pick(style?.cottage ?? COLOURS.cottage, luck(711 + i * 3)), ruin: 'boathouse-ruin', stretch: [0.96 + luck(712 + i * 3) * 0.12, 0.95 + luck(713 + i * 3) * 0.2, 1],
+        y: Math.max(LAND.waterLevel, tileAt(Math.round(x), Math.round(z)) ? groundAt(x, z) - 0.07 : 0),
+      });
+    });
+    for (let i = 0; i < (plan.stores?.length ?? 0); i += 2) {
+      const [model, side] = [plan.stores[i], plan.stores[i + 1]];
+      const [x, z] = at(side, shoreAt(side) - 0.92);
+      add(model, side, shoreAt(side) - 0.92, { colour: pick(style?.plaster ?? COLOURS.plaster, luck(740 + i)), ruin: 'warehouse-ruin', stretch: [1, 0.94 + luck(741 + i) * 0.16, 1], y: tileAt(Math.round(x), Math.round(z)) ? groundAt(x, z) - 0.08 : 0 });
+    }
+    for (const [model, side] of plan.cranes ?? []) add(model, side, shoreAt(side) + 0.02, { ruin: 'crane-ruin', y: LAND.waterLevel + 0.03 });
+    plan.more.forEach(([model, side, back], i) => add(model, side, shoreAt(side) + back, {
+      ground: !quayed(side), ...(quayed(side) && { y: LAND.waterLevel + 0.17 }), small: true, turn: turn + (model === 'boat-up' ? Math.PI / 2 + (luck(760 + i) - 0.5) * 0.8 : (luck(760 + i) - 0.5) * 0.7),
+      colour: model === 'boat-up' ? pick(HULLS, luck(770 + i)) : undefined, ruin: { nets: 'nets-ruin', 'boat-up': 'boat-up' }[model] ?? null, worn: model === 'nets' ? 'nets-ruin' : model,
+    }));
+    // Piers, and beside them the boats: the largest at the ends, where the water is deep.
+    const sides = [];
+    for (const [side, long] of plan.piers) {
+      const shore = shoreAt(side);
+      let half = long;
+      while (half > 2 && !tileAt(...at(side, shore + half / 2 + 1.2).map(Math.round))) half--;
+      add(`pier-${half}`, side, shore, { worn: `pier-${half}-worn` });
+      for (let out = 0.2; out <= half / 2 + 0.3; out += 0.4) solids.push([...at(side, shore + out), 0.3]);
+      for (const hand of [-1, 1]) sides.push({ side, hand, shore, half, room: half / 2 - 0.1 });
+    }
+    // Finds room at the water's edge for a boat that was washed up, beside the piers and the others.
+    const stranded = [];
+    const strand = (kind, i, colour) => {
+      if (stranded.length > 2) return false;
+      const long = BOAT_SIZES[kind][0];
+      for (let n = 0; n < 24; n++) {
+        const side = (luck(800 + i * 30 + n) - 0.5) * 2 * (plan.wide + 1.3);
+        const out = shoreAt(side) + (quayed(side) ? 0.85 : 0.3);
+        const [x, z] = at(side, out);
+        if (!tileAt(Math.round(x), Math.round(z)) || coast.heightAt(...at(side, out - 0.4)) > 0.12) continue;
+        if (plan.piers.some(([middle]) => Math.abs(middle - side) < 0.35 + long * 0.55) || stranded.some((other) => Math.abs(other - side) < 1.3)) continue;
+        stranded.push(side);
+        add(`boat-${kind}`, side, out, { ruin: `boat-${kind}-dead`, turn: turn + Math.PI / 2 + (luck(801 + i * 30 + n) - 0.5) * 1.3, y: Math.max(LAND.waterLevel, groundAt(x, z)), colour: pick([0xfaf6ea, 0xd9b98c, 0xe9dcc0, 0xc79a76], luck(802 + i * 30 + n)) });
+        return true;
+      }
+      return false;
+    };
+    const order = [...plan.boats].sort((a, b) => BOAT_SIZES[b][0] - BOAT_SIZES[a][0]);
+    order.forEach((kind, i) => {
+      const [long, wide] = BOAT_SIZES[kind];
+      const place = sides.filter(({ room }) => room - long > 0.2).sort((a, b) => b.shore + b.room - a.shore - a.room)[0];
+      if (!place) return;
+      const side = place.side + place.hand * ((place.half > 4 ? 0.27 : 0.12) + wide / 2 + 0.04);
+      const out = place.shore + place.room - long / 2;
+      const behind = place.taken; // another boat lies in front of it, so it has to go around that one
+      place.taken = true;
+      place.room -= long + 0.14;
+      if (sea.inside(...at(side, out - long / 2)) < 0.12) return;
+      const tile = tileAt(...at(side, out).map(Math.round));
+      if (tile?.stage === 'ruins') {
+        // The storms have thrown some ashore. The steamer went down beside its pier, and of others only bones are left.
+        const colour = colourOfBoat(...at(side, out));
+        if (kind === 'ferry') add('boat-ferry', side + place.hand * 0.12, out + 0.15, { ruin: 'boat-ferry-dead', turn: turn + place.hand * 0.35, y: LAND.waterLevel - 0.13, colour });
+        else if (!strand(kind, i, colour) && random(Math.round(bx), i, 795) < 0.5) add('boat-row', side, out, { ruin: 'boat-wreck', colour });
+        return;
+      }
+      add(`boat-${kind}`, side, out, { worn: `boat-${kind}-worn`, colour: colourOfBoat(...at(side, out)), ...(!isNeglected(tile?.stage) && { berth: {
+        kind, way, approach: at(side + (behind ? place.hand * 0.5 : 0), place.shore + place.half / 2 + 0.5 + long / 2), via: behind ? at(side + place.hand * 0.5, out) : undefined,
+      } }) });
+    });
+  }
+  function putLighthouse([x, z]) {
+    const { stage } = tileAt(Math.round(x), Math.round(z));
+    const name = pick(LIGHTHOUSES, randomAt(sea.plan.luck, 3, 0, 702));
+    put(`lighthouse-${name}${stage === 'ruins' ? '-ruin' : stage === 'weeds' ? '-worn' : ''}`, x, z, { y: groundAt(x, z) - 0.02, turn: Math.PI / 4, scale: 1.05, atSea: true });
+  }
+
+  // Islands: bare rock with a few tufts, and pines on those that are large enough. One in a few has a cottage.
+  function putIslet(x, z, stage, { deep, islet }) {
+    const small = { home: [x, z], small: true };
+    const [mx, mz, size] = islet;
+    const home = [Math.round(mx), Math.round(mz)];
+    const ruined = stage === 'ruins';
+    const has = size > 1.6 && random(...home, 650) < 0.5 && !lights.some(([lx, lz]) => Math.hypot(lx - mx, lz - mz) < 1.5);
+    if (has && x === home[0] && z === home[1]) {
+      const { model, ...look } = chooseBuilding(seed, { level: 0, middle: home }, { x, z, number: 0, style });
+      put(ruined ? ruinOf(model, random(x, z, 101)) : model, x, z, { turn: Math.PI / 4 + (random(x, z, 651) - 0.5) * 1.2, ...look, scale: 0.86, home });
+      putLanding(x, z, ruined);
+      return;
+    }
+    for (let i = 0; i < 4; i++) {
+      const place = within(x, z, 652 + i * 2, 1);
+      const own = sea.isletAt(...place)?.deep ?? -1;
+      if (own > 0.4 && random(x, z, 660 + i) < 0.7) put('tuft', ...place, { ...small, scale: 0.55 + random(x, z, 664 + i) * 0.6, colour: pick(paletteOf(nature).tuft, random(x, z, 668 + i)) });
+    }
+    if (size < 1.15) return;
+    for (let i = 0; i < 2; i++) {
+      const place = within(x, z, 672 + i * 2, 0.9);
+      const own = sea.isletAt(...place)?.deep ?? -1;
+      if (own < 0.55 || lights.some(([lx, lz]) => Math.hypot(place[0] - lx, place[1] - lz) < 0.85) || random(x, z, 676 + i) > 0.62 || (has && Math.hypot(place[0] - home[0], place[1] - home[1]) < 0.75)) continue;
+      const name = random(x, z, 678 + i) < 0.75 ? 'pine' : 'birch';
+      put(ruined ? DEAD_TREES[name] : name, ...place, { home: [x, z], scale: 0.55 + random(x, z, 680 + i) * 0.4, colour: treeTint });
+    }
+  }
+
+  // Tall pale grass on the dunes, driftwood and shells on the sand, and rocks in the surf.
+  function putCoast(list) {
+    for (const { x, z, kind, stage, islet } of list) {
+      const small = { home: [x, z], small: true };
+      if (islet) putIslet(x, z, stage, islet);
+      else if (kind === 'beach' && coast.heightAt(x, z) > 0.3) putClifftop(x, z, stage);
+      else if (kind === 'beach') {
+        const bare = sea.plan.coast === 'islands' && skerryAt(sea.along(x, z)) > 0.5; // smooth rock, where hardly anything grows
+        if (bare) {
+          for (let i = 0; i < 2; i++) if (random(x, z, 570 + i) < 0.4) put('tuft', ...within(x, z, 572 + i * 2, 0.8), { ...small, scale: 0.6 + random(x, z, 576 + i) * 0.5, colour: 0x9fae6a });
+          continue;
+        }
+        const thick = 0.5 + 0.5 * Math.sin(sea.along(x, z) * 0.9 + 1.7 * Math.sin(sea.along(x, z) * 0.37)); // it grows in patches
+        for (let i = 0; i < 7; i++) {
+          const place = within(x, z, 510 + i * 2, 1);
+          const deep = sea.inside(...place);
+          if (deep < -0.75 && random(x, z, 524 + i) < 0.25 + thick * 0.7 && river.wetAt(...place) < -0.3 && !isHarbour(...place)) put('marram', ...place, { ...small, scale: 0.75 + random(x, z, 531 + i) * 0.6 });
+        }
+        const place = within(x, z, 538, 0.8);
+        const deep = sea.inside(...place);
+        if (deep > -0.3 || river.wetAt(...place) > -0.4 || isHarbour(...place)) continue;
+        const luck = random(x, z, 540);
+        if (luck < (isNeglected(stage) ? 0.3 : 0.1)) put('driftwood', ...place, { ...small, scale: 0.8 + random(x, z, 541) * 0.6 });
+        else if (luck < 0.45 && deep > -1) for (let i = 0; i < 3; i++) put('shell', place[0] + (random(x, z, 542 + i) - 0.5) * 0.4, place[1] + (random(x, z, 545 + i) - 0.5) * 0.4, { ...small, scale: 0.7 + random(x, z, 548 + i) * 0.6, colour: pick(COLOURS.shell, random(x, z, 551 + i)) });
+      } else if (kind === 'sea') {
+        // Rocks stand together, on some parts of the coast only.
+        const stacks = stacksOn.get(tileKey(x, z)) ?? [];
+        stacks.forEach(({ kind: name, x: px, z: pz, scale, turn, stretch, luck, foamAt }, i) => putRock(x, z, px, pz, scale, `sea-${name}${stage === 'ruins' ? '-ruin' : ''}`, {
+          small: false, turn, stretch, colour: pick(CHALK, luck), wake: i > 2 ? undefined : { rock: i + 1, at: foamAt, size: 0.34 * scale, way: Math.atan2(-sea.out[1], -sea.out[0]) },
+        }));
+        if (stacks.length || isBay(x, z)) continue; // boats need room
+        const s = sea.along(x, z);
+        const rocky = Math.sin(s * 0.23 + random(0, 0, 554) * 6.3) + 0.5 * Math.sin(s * 0.61);
+        const deep = sea.plan.coast === 'islands' ? sea.open(x, z) : sea.inside(x, z);
+        const [sx, sz] = within(x, z, 580, 0.5);
+        if (coast.heightAt(x, z) > 0.4 || (deep > 0.7 && deep < 3 && coast.exists && coast.heightAt(x - sea.out[0] * 2.4, z - sea.out[1] * 2.4) > 0.9)) {
+          putFoot(x, z, deep, sx, sz);
+          continue;
+        }
+        if (sea.isletAt(x, z)?.deep > -1.6) {
+          // Skerries that hardly reach out of the water, around the islands.
+          if (random(x, z, 583) < 0.035 && sea.inside(sx, sz) > 0.3) putRock(x, z, sx, sz, 0.5 + random(x, z, 584) * 0.7);
+          continue;
+        }
+        if (rocky < (sea.plan.coast === 'islands' ? 1.1 : 0.75) || deep > 2.8 || river.wetAt(x, z) > -0.5 || random(x, z, 555) > 0.5) continue;
+        const count = 1 + Math.floor(random(x, z, 556) * 2.6);
+        for (let i = 0; i < count; i++) {
+          const place = within(x, z, 557 + i * 2, 0.8);
+          const scale = (i ? 0.45 : 0.9) + random(x, z, 564 + i) * 0.7;
+          if (sea.inside(...place) > 0.3) put('sea-rock', ...place, { ...small, y: LAND.waterLevel, scale, colour: pick(coast.exists ? CHALK : paletteOf(nature).rock, random(x, z, 568 + i)),
+            wake: { rock: i + 1, size: 0.3 * scale, way: Math.atan2(-sea.out[1], -sea.out[0]) } });
+        }
+      }
+    }
+  }
+
   // A bridge looks like the place it belongs to, and so it is built anew as that grows.
   function putBridges({ bridges: list = [] }) {
     for (const [ax, az, bx, bz] of list) {
@@ -448,6 +884,33 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       });
     }
   }
+
+  // The top and the foot of the rock at a station, and how high it stands there.
+  const brinks = new Map();
+  function brinkAt(n) {
+    if (!brinks.has(n)) {
+      const { x, z, out: [ox, oz] } = coast.stations[n];
+      const [ax, az] = [x - ox * 0.02, z - oz * 0.02];
+      const top = groundAt(ax, az);
+      const [cx, cz] = [Math.round(ax), Math.round(az)];
+      let rise = 0;
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (tileAt(cx + dx, cz + dz)) rise = Math.max(rise, placeOn(ax, az, cx + dx, cz + dz, 0.001)?.up ?? 0);
+      brinks.set(n, { top, foot: Math.min(LAND.waterLevel, top) - 0.22, rise });
+    }
+    return brinks.get(n);
+  }
+  // The same for the cliffs at the sea: each piece goes from one station to the next.
+  const crags = new Map();
+  const walled = new Set();
+  coast.stations.forEach((here, n) => {
+    const next = coast.stations[n + 1];
+    if (!next || here.high + next.high < 0.05) return;
+    const key = tileKey(Math.round((here.x + next.x) / 2), Math.round((here.z + next.z) / 2));
+    if (tiles.has(key) && Math.min(brinkAt(n).rise, brinkAt(n + 1).rise) > 0.1) {
+      crags.set(key, [...(crags.get(key) ?? []), n]);
+      walled.add(n);
+    }
+  });
 
   // The edges of the rift, in pieces that each belong to a tile, and what lies and grows there.
   const cliffs = new Map(); // tile -> its pieces, as [station, side]
@@ -813,7 +1276,10 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
     grownOn = thing.date;
     putters[thing.kind](thing);
     putRiver(thing.tiles.map((tile) => tileAt(...tile)).filter((tile) => tile.kind === 'river' && tile.patch === owner));
+    if (sea.exists) putCoast(thing.tiles.map((tile) => tileAt(...tile)).filter((tile) => tile.patch === owner));
     putBridges(thing);
+    if (thing.harbour) putHarbour(thing.harbour);
+    if (thing.lighthouse) putLighthouse(thing.lighthouse);
     putFields(thing);
     if (thing.anomaly) putAnomaly(thing.anomaly);
   }
@@ -821,9 +1287,11 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
   if (rift.exists) putRift();
   putRiver(cleared.map((tile) => tileAt(...tile)).filter((tile) => tile.kind === 'river' && tile.patch === 0));
 
+  if (sea.exists) putCoast(cleared.map((tile) => tileAt(...tile)).filter((tile) => tile.patch === 0));
+
   // Weeds and cracks. They keep their places, and more come as things get worse.
   for (const { x, z, kind, stage } of tiles.values()) {
-    if (!isNeglected(stage) || kind === 'water' || kind === 'river' || kind === 'rift') continue;
+    if (!isNeglected(stage) || kind === 'water' || kind === 'river' || kind === 'rift' || kind === 'sea' || kind === 'beach') continue;
     const ruined = stage === 'ruins';
     const weeds = Math.floor(random(x, z, 110) * (ruined ? 3 : 2) + (kind === 'settlement' || kind === 'meadow' || kind === 'farm' ? 2 : 0.3));
     for (let i = 0; i < weeds; i++) {
@@ -896,5 +1364,5 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
   let radius = 0;
   for (const { x, z } of tiles.values()) radius = Math.max(radius, Math.hypot(x, z));
   const dates = new Set(things.map((thing) => thing.date));
-  return { seed, dates, palettes: { old: paletteOf(null), own: paletteOf(nature) }, roofs: style?.roofs ?? COLOURS.roof, tiles, tileAt, cornersOf, corner, heightAt, groundAt, shoreOf, wetAt, river, rift, cliffs, rimAt, sloped, waterLevel: LAND.waterLevel, roads, roadLines, props: standing, radius: radius + 1 };
+  return { seed, dates, palettes: { old: paletteOf(null), own: paletteOf(nature) }, roofs: style?.roofs ?? COLOURS.roof, tiles, tileAt, cornersOf, corner, heightAt, groundAt, shoreOf, wetAt, river, rift, sea, coast, liftOf, riseAt, isBelow, skerryAt, crags, isCrag: (n) => walled.has(n), brinkAt, cliffs, rimAt, edgeNear, edgePiece, sloped, waterLevel: LAND.waterLevel, harbours, lighthouse, solids, roads, roadLines, props: standing, radius: radius + 1 };
 }

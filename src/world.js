@@ -1,10 +1,12 @@
 // Decides where new land and features go. No drawing happens here.
-import { GROWTH, LAND, RIVERS } from './settings.js';
+import { coastOf } from './coast.js';
+import { GROWTH, LAND, LIGHTHOUSE, RIVERS, SEA } from './settings.js';
 import { findTowns } from './towns.js';
 import { fieldCount, planCountry, takenTiles } from './country.js';
 import { planAnomaly } from './anomalies.js';
 import { growthIn, regionFor } from './nature.js';
 import { courseOf } from './rift.js';
+import { landings, nearLight } from './harbours.js';
 
 // A repeatable "random" number from 0 to 1 for a place on the map.
 // `salt` gives different numbers for different uses of the same place.
@@ -204,11 +206,13 @@ function planSettlement(seed, land, ground, day, nature, river) {
   const most = tileCount('settlement', GROWTH.largest);
   const towns = findTowns(land);
   const allowed = Math.min(GROWTH.settlementsMost,
-    GROWTH.settlementsAtFirst + Math.floor(ground.size / growthIn(nature).tilesPerSettlement));
+    GROWTH.settlementsAtFirst + Math.floor(sizeOf(ground, river) / growthIn(nature).tilesPerSettlement));
 
   if (towns.length >= allowed) {
     const count = buildingCount(GROWTH.largest);
-    const used = occupied(land, river);
+    const grown = occupied(land, river);
+    const isLit = nearLight(land, LIGHTHOUSE.townsStay, river); // nobody wants that light in the bedroom
+    const used = { has: (key) => grown.has(key) || isLit(...key.split(',').map(Number)) };
     // Once there are enough cities, other places stop just before they become one.
     const citySize = GROWTH.townSizes.at(-1);
     const order = towns.filter((town, rank) => rank < GROWTH.citiesMost || town.buildings + count < citySize)
@@ -218,8 +222,8 @@ function planSettlement(seed, land, ground, day, nature, river) {
           : randomAt(seed ^ day, ...town.middle, 206) + (rank === 0 ? GROWTH.largestFirst : 0),
       })).sort((a, b) => b.wish - a.wish);
     for (const { town } of order) {
-      // Grows towards places it can join, but leaves a finished city alone.
-      const others = towns.filter((other) => other !== town && other.buildings < GROWTH.cityLarge).flatMap((other) => other.spots);
+      // Grows towards places it can join and towards its harbour, but leaves a finished city alone.
+      const others = [...towns.filter((other) => other !== town && other.buildings < GROWTH.cityLarge).flatMap((other) => other.spots), ...landings(land)];
       const spots = widenTown(seed, day, count, town, others, ground, used);
       if (!spots) continue;
       const { id, middle } = best(town.members, (member) => distance(...spots[0], member.middle));
@@ -232,7 +236,8 @@ function planSettlement(seed, land, ground, day, nature, river) {
   const base = first ? 0 : GROWTH.newVillageTiles;
   const settled = towns.flatMap((town) => town.spots);
   const crowding = (x, z) => 1.5 * settled.reduce(
-    (worst, spot) => Math.max(worst, GROWTH.settlementsApart - distance(x, z, spot)), 0);
+    (worst, spot) => Math.max(worst, GROWTH.settlementsApart - distance(x, z, spot)), 0) + (isLit(x, z) ? 40 : 0);
+  const isLit = nearLight(land, LIGHTHOUSE.calm + 2, river);
   const raise = newTiles(seed, ground, day, base + most, [0, 0], 5, { river, extra: crowding });
   const plot = first ? [...createWorld(seed).tiles.values()].map(({ x, z }) => [x, z]) : raise.slice(0, base);
   const centre = first ? [0, 0] : best(plot, ([x, z]) => distance(x, z, middleOf(plot)));
@@ -300,17 +305,27 @@ function widenLake(seed, day, count, lake, others, ground, blocked, joinWithin) 
   return list;
 }
 
+// How much land there is. The sea does not count, or a land by the sea would get too much of everything.
+function sizeOf(ground, { sea }) {
+  if (!sea.exists) return ground.size;
+  let count = 0;
+  for (const key of ground) if (!sea.has(key)) count++;
+  return count;
+}
+
 function planWater(seed, land, ground, day, nature, river) {
+  const cliffs = coastOf(river.sea, nature?.river);
+  const isHigh = (x, z) => cliffs.exists && cliffs.heightAt(x, z) > 0; // no lakes on the slopes behind a cliff
   const { lakesAtFirst, tilesPerLake, lakeLarge, lakesJoinWithin } = growthIn(nature);
   const most = tileCount('water', GROWTH.largest);
   const lakes = findLakes(land);
-  const allowed = lakesAtFirst + Math.floor(ground.size / tilesPerLake);
+  const allowed = lakesAtFirst + Math.floor(sizeOf(ground, river) / tilesPerLake);
 
   if (lakes.length >= allowed) {
     const used = occupied(land, river);
     const stream = river.exists ? [...ground].filter(river.isStream).map((key) => key.split(',').map(Number)) : [];
     const villages = land.filter((thing) => thing.village?.campfire).map((thing) => thing.village.middle);
-    const blocked = (x, z) => used.has(tileKey(x, z))
+    const blocked = (x, z) => used.has(tileKey(x, z)) || river.sea.inside(x, z) > -SEA.beach - SEA.lakesApart || isHigh(x, z)
       || villages.some((middle) => distance(x, z, middle) <= GROWTH.villageRadius + 0.5);
     // Young lakes come first, before other growth hems them in. A lake that is
     // already large only grows when no other can.
@@ -332,8 +347,9 @@ function planWater(seed, land, ground, day, nature, river) {
   // A new pond, away from other water.
   const water = lakes.flat();
   const crowding = (x, z) => 2 * water.reduce(
-    (worst, tile) => Math.max(worst, GROWTH.lakesApart - distance(x, z, tile)), 0);
-  return { raise: newTiles(seed, ground, day, most, regionFor(seed, nature, 'water', day, ground.size), 5, { river, extra: crowding }) };
+    (worst, tile) => Math.max(worst, GROWTH.lakesApart - distance(x, z, tile)), 0)
+    + 5 * Math.max(0, SEA.beach + SEA.lakesApart + 1.5 + river.sea.inside(x, z)) + (isHigh(x, z) ? 40 : 0);
+  return { raise: newTiles(seed, ground, day, most, regionFor(seed, nature, 'water', day, sizeOf(ground, river)), 5, { river, extra: crowding, avoid: isHigh }) };
 }
 
 // Mountains and giant woods. One place grows until it is large, and only then another
@@ -341,12 +357,13 @@ function planWater(seed, land, ground, day, nature, river) {
 const planGathered = (kind) => (seed, land, ground, day, nature, river) => {
   const most = tileCount(kind, GROWTH.largest);
   const { large, per } = growthIn(nature).gather[kind];
+  const isLit = nearLight(land, LIGHTHOUSE.woodsStay, river); // nothing tall right behind the lighthouse
   const groups = findLakes(land, kind).sort((a, b) => b.length - a.length);
   const young = groups.filter((group) => group.length < large);
-  if (young.length || groups.length > ground.size / per) {
+  if (young.length || groups.length > sizeOf(ground, river) / per) {
     const used = occupied(land, river);
     const villages = land.filter((thing) => thing.village?.campfire).map((thing) => thing.village.middle);
-    const blocked = (x, z) => used.has(tileKey(x, z)) || river.rift.isBefore(x, z)
+    const blocked = (x, z) => used.has(tileKey(x, z)) || river.rift.isBefore(x, z) || isLit(x, z)
       || villages.some((middle) => distance(x, z, middle) <= GROWTH.villageRadius + 0.5);
     for (const group of [...young, ...groups.filter((other) => !young.includes(other))]) {
       const raise = widenLake(seed, day, most, group, [], ground, blocked, 0);
@@ -357,8 +374,8 @@ const planGathered = (kind) => (seed, land, ground, day, nature, river) => {
   // Not in front of the rift, and with some room to spread beside it.
   const hides = (x, z) => river.rift.isBefore(x, z);
   const crowding = (x, z) => have.reduce((worst, tile) => Math.max(worst, 9 - distance(x, z, tile)), 0)
-    + (hides(x, z) ? 40 : 0) + [[2, 0], [-2, 0], [0, 2], [0, -2]].filter(([dx, dz]) => hides(x + dx, z + dz)).length * 6;
-  return { raise: newTiles(seed, ground, day, most, regionFor(seed, nature, kind, day, ground.size, true), 3.5, { river, square: true, extra: crowding, avoid: hides }) };
+    + (hides(x, z) || isLit(x, z) ? 40 : 0) + [[2, 0], [-2, 0], [0, 2], [0, -2]].filter(([dx, dz]) => hides(x + dx, z + dz)).length * 6;
+  return { raise: newTiles(seed, ground, day, most, regionFor(seed, nature, kind, day, sizeOf(ground, river), true), 3.5, { river, square: true, extra: crowding, avoid: (x, z) => hides(x, z) || isLit(x, z) }) };
 };
 
 // The river (or rift) beside new land, right across, with both its banks. That is how the land gets to
@@ -409,15 +426,18 @@ export function landUnder({ tiles }, before, river) {
 //   road, fields: sometimes, with a settlement: tiles of older land, see country.js
 //   bridges: where that road crosses water, as [x, z, x, z] of the banks it joins
 //           A farm brings fields of its own, on new land.
+//   harbour, lighthouse: by the sea, with a settlement, see harbours.js
 //   anomaly: now and then something strange, see anomalies.js
 // `nature` is the character the land follows, or null: see nature.js.
 export function placeGrowth(seed, land, cleared, day, growth, nature = null) {
   const { kind, size } = growth;
   const ground = groundKeys(seed, land);
-  const river = courseOf(nature); // and the rift, in lands that have one
+  const river = courseOf(nature); // and the rift or the sea, in lands that have one
+  const isLit = nearLight(land, kind === 'farm' ? LIGHTHOUSE.calm : LIGHTHOUSE.woodsStay, river);
+  const farFromLight = (x, z) => (isLit(x, z) ? 40 : 0);
   const makePlan = { settlement: planSettlement, water: planWater, mountain: planGathered('mountain'), oldwood: planGathered('oldwood') }[kind]
     ?? (() => ({ raise: newTiles(seed, ground, day, tileCount(kind, GROWTH.largest),
-      regionFor(seed, nature, kind, day, ground.size), nature ? 3.5 : 5, { river, square: kind === 'hill' }) }));
+      regionFor(seed, nature, kind, day, sizeOf(ground, river)), nature ? 3.5 : 5, { river, square: kind === 'hill', extra: kind === 'farm' || kind === 'trees' ? farFromLight : undefined }) }));
   let { plan } = growth;
   if (!plan) {
     plan = makePlan(seed, land, ground, day, nature, river);
@@ -461,6 +481,8 @@ export function placeGrowth(seed, land, cleared, day, growth, nature = null) {
     ...(plan.village && { village: plan.village }),
     ...(plan.road && { road: plan.road }),
     ...(plan.bridges && { bridges: plan.bridges }),
+    ...(plan.harbour && { harbour: plan.harbour }),
+    ...(plan.lighthouse && { lighthouse: plan.lighthouse }),
     ...(kind === 'farm' && { fields: covered.slice(1) }),
     ...(plan.fields && { fields: plan.fields.slice(0, fieldCount(size)) }),
     ...(needs <= size && { anomaly }),

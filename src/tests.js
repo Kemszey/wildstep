@@ -8,13 +8,16 @@ import { findLakes, createWorld, tileKey } from './world.js';
 import { chancesIn, natureOf } from './nature.js';
 import { createLandscape } from './landscape.js';
 import { daylight, sunAt } from './sun.js';
-import { ANOMALIES, BLOOMS, COLOURS, CROP_NAMES, GROWTH, HOUSES, NATURE, PALETTES, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS } from './settings.js';
-import { createMaterials } from './materials.js';
+import { ANOMALIES, BLOOMS, BOATS, COLOURS, CROP_NAMES, GROWTH, HOUSES, NATURE, PALETTES, SEA, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS } from './settings.js';
+import { createMaterials, drawStones } from './materials.js';
 import { planFade } from './fading.js';
 import { CITY, findTowns, SHAPES } from './towns.js';
 import { countNetworks, takenTiles } from './country.js';
 import { anomaliesOn } from './anomalies.js';
 import { createHerd } from './animals.js';
+import { createFleet } from './boats.js';
+import { placesBy } from './harbours.js';
+import { LIGHTHOUSES } from './harbourshapes.js';
 import { auroraAt, weatherAt } from './forecast.js';
 import { homeLife } from './habits.js';
 import { NAMES, seasonName, sharesOf, yearAt } from './seasons.js';
@@ -22,6 +25,8 @@ import { modelShape } from './models.js';
 import { BRIDGE_STYLES } from './bridges.js';
 import { planRiver, riverOf } from './rivers.js';
 import { courseOf, riftOf } from './rift.js';
+import { seaOf } from './sea.js';
+import { coastOf } from './coast.js';
 import { deepAt, hiddenBy, wallAt } from './cliffs.js';
 import { GORGE_STYLES } from './gorgebridges.js';
 import { placeFireflies } from './fireflies.js';
@@ -547,7 +552,7 @@ test('Shorelines bend, but the middle of every tile stays what it is', () => {
     for (const { x, z, kind } of tiles.values()) {
       const wet = shoreOf(x, z)?.(0.5, 0.5) ?? -1;
       if (kind === 'rift') continue; // a river may come to its edge
-      if (wet > 0 !== (kind === 'water' || kind === 'river')) throw new Error(`${kind} at ${x},${z} is ${wet > 0 ? 'wet' : 'dry'}`);
+      if (wet > 0 !== (kind === 'water' || kind === 'river' || kind === 'sea')) throw new Error(`${kind} at ${x},${z} is ${wet > 0 ? 'wet' : 'dry'}`);
     }
     for (const { model, x, z } of props) {
       if (/^(redwood|sequoia|round|pine|oak|birch|house|tall|row|shop|farm|barn)/.test(model) && groundAt(x, z) < waterLevel) throw new Error(`${model} stands in the water`);
@@ -727,10 +732,10 @@ test('The land reveals its river right across, and nothing is built in it', () =
   for (const save of years) {
     const river = riverOf(save.nature.river);
     const things = landToday(save, day(364));
-    const { tiles, tileAt, rift } = createLandscape(save.seed, things, [], save.nature);
+    const { tiles, tileAt, rift, sea } = createLandscape(save.seed, things, [], save.nature);
     const stream = [...tiles.values()].filter(({ kind }) => kind === 'river');
     if (stream.length < 40) throw new Error(`only ${stream.length} tiles of river`);
-    for (const { x, z, kind } of tiles.values()) if (!rift.has(tileKey(x, z))) same(river.isWet(x, z), kind === 'river', `${kind} at ${x},${z}`);
+    for (const { x, z, kind } of tiles.values()) if (!rift.has(tileKey(x, z)) && !sea.isSea(x, z)) same(river.isWet(x, z), kind === 'river', `${kind} at ${x},${z}`);
     const used = things.flatMap((t) => [...t.spots, ...(t.fields ?? []), ...(t.anomaly?.tiles ?? [])]);
     same(used.filter(([x, z]) => river.isWet(x, z)), [], 'in the river');
     // Beside every tile of river there is a bank, or more river, or else the land ends there.
@@ -865,13 +870,316 @@ test('The aurora comes on some nights only, for a whole night, and only with a r
   same(Array.from({ length: 60 }, (_, n) => auroraAt(newSave(none, natureOf(none)), day(n), 22)).some(Boolean), false, 'without a rift');
 });
 
+const seaSeeds = Array.from({ length: 400 }, (_, seed) => seed).filter((seed) => natureOf(seed).sea);
+const someOfEach = Object.keys(SEA.coasts).flatMap((coast) => seaSeeds.filter((seed) => natureOf(seed).sea.coast === coast).slice(0, 2));
+
+test('About half of all lands have a sea, never with a rift, and never at the top', () => {
+  if (seaSeeds.length < 165 || seaSeeds.length > 235) throw new Error(`${seaSeeds.length} of 400 lands have a sea`);
+  let mouths = 0;
+  const kinds = {};
+  const sides = [0, 0, 0];
+  for (const seed of seaSeeds) {
+    const { river: plan, rift, sea: own } = natureOf(seed);
+    const [river, sea] = [riverOf(plan), seaOf(own)];
+    same(rift, null, `seed ${seed}: rift`);
+    const turned = (own.angle - Math.PI / 4) * 180 / Math.PI;
+    if (Math.abs(turned) > 86) throw new Error(`seed ${seed}: sea at the top`);
+    sides[turned < -28 ? 0 : turned < 28 ? 1 : 2]++;
+    for (let x = -8; x <= 8; x++) for (let z = -8; z <= 8; z++) if (Math.hypot(x, z) < 7 && sea.has(tileKey(x, z))) throw new Error(`seed ${seed}: beach at ${x},${z}`);
+    // A river that gets there ends a little way out, and no other one touches the sea.
+    if (plan.main.ends !== undefined) mouths++;
+    let far = 0;
+    for (let x = -40; x <= 40; x++) for (let z = -40; z <= 40; z++) if (river.isWet(x, z)) far = Math.max(far, sea.inside(x, z));
+    if (far > 6) throw new Error(`seed ${seed}: a river ${far} out at sea`);
+    kinds[own.coast] = (kinds[own.coast] ?? 0) + 1;
+  }
+  if (mouths < seaSeeds.length * 0.3) throw new Error(`only ${mouths} rivers reach the sea`);
+  for (const coast of Object.keys(SEA.coasts)) if (!(kinds[coast] > seaSeeds.length * 0.12)) throw new Error(`too few with ${coast}: ${kinds[coast]}`);
+  if (Math.min(...sides) < seaSeeds.length * 0.2) throw new Error(`uneven sides: ${sides}`);
+});
+
+const FROZEN = { cliffs: 817062, fjord: 796813, islands: 798834 }; // never change these
+test('The coast of a saved sea never changes', () => {
+  const sea = seaOf({ coast: 'beach', angle: 0.9, away: 11, waves: [[4, 60, 1], [1, 22, 2], [0.15, 8, 3]], luck: 12345 });
+  const coast = Array.from({ length: 81 * 81 }, (_, i) => (sea.isSea((i % 81) - 40, Math.floor(i / 81) - 40) ? i : 0));
+  same(coast.reduce((sum, i) => (sum * 31 + i) % 1000003, 7), 484418, 'the coast');
+  // Here every place counts, and not only which tiles are sea: the shoreline itself may not move.
+  const sumOf = (more) => {
+    const own = seaOf({ angle: 0.9, away: 11, waves: [[4, 60, 1], [1, 22, 2], [0.15, 8, 3]], luck: 12345, ...more });
+    return Array.from({ length: 81 * 81 }, (_, i) => Math.round(Math.max(-9, Math.min(5, own.inside((i % 81) - 40, Math.floor(i / 81) - 40))) * 100)).reduce((sum, n) => (sum * 31 + n + 1000) % 1000003, 7);
+  };
+  same({
+    cliffs: sumOf({ coast: 'cliffs' }),
+    fjord: sumOf({ coast: 'fjord', inlet: { x: 9, z: 12, angle: 4.6, long: 21, half: 2.4, bend: [1.8, 18, 2] } }),
+    islands: sumOf({ coast: 'islands', islets: [[14, 17, 2.4, 1.2, 1, 2, 3, 0.6], [5, 24, 1.1, 1.1, 4, 5, 6, 0.3], [22, 8, 3, 1.25, 2, 1, 5, 0.8]] }),
+  }, FROZEN, 'the other coasts');
+});
+
+test('Islands are few and large, with room for boats around them', () => {
+  let count = 0;
+  const lands = seaSeeds.filter((seed) => natureOf(seed).sea.coast === 'islands');
+  for (const seed of lands) {
+    const plan = natureOf(seed).sea;
+    const sea = seaOf(plan);
+    const names = new Set(plan.islets.map((islet) => islet[8]));
+    if (names.size < 1 || names.size > SEA.islets.most) throw new Error(`seed ${seed}: ${names.size} islands`);
+    count += names.size;
+    for (const [x, z, , , , , , , name] of plan.islets) {
+      if (sea.open(x, z) < SEA.islets.channel) throw new Error(`seed ${seed}: an island at the beach`);
+      for (const [ox, oz, , , , , , , other] of plan.islets) if (name !== other && Math.hypot(ox - x, oz - z) < SEA.islets.apart) throw new Error(`seed ${seed}: two islands too close`);
+    }
+  }
+  if (count / lands.length < 2.5) throw new Error(`only ${count / lands.length} islands on average`);
+});
+
+test('The ground rises to a wall or softly, never with a step in between', () => {
+  for (const coast of ['cliffs', 'fjord']) for (const seed of seaSeeds.filter((s) => natureOf(s).sea.coast === coast).slice(0, 4)) {
+    const save = walk(Array(150).fill(6000), newSave(seed, natureOf(seed)));
+    const { crags, brinkAt, coast: rock, tiles } = createLandscape(seed, landToday(save, day(149)), [], save.nature);
+    const drawn = new Set([...crags.values()].flat());
+    rock.stations.forEach(({ x, z }, n) => {
+      if (n + 1 >= rock.stations.length || !tiles.has(tileKey(Math.round(x), Math.round(z)))) return;
+      const next = rock.stations[n + 1];
+      if (!tiles.has(tileKey(Math.round((x + next.x) / 2), Math.round((z + next.z) / 2)))) return;
+      const low = Math.min(brinkAt(n).rise, brinkAt(n + 1).rise);
+      if (low > 0.12 && !drawn.has(n)) throw new Error(`seed ${seed}: a step of ${low} without a wall at ${x},${z}`);
+      if (rock.wallAt(x, z) === 0 && brinkAt(n).rise > 0.05) throw new Error(`seed ${seed}: a step of ${brinkAt(n).rise} on the beach at ${x},${z}`);
+    });
+  }
+});
+
+test('A cliff runs on, and opens only for a river, a harbour or where the coast turns away', () => {
+  for (const seed of seaSeeds.filter((s) => natureOf(s).sea.coast === 'cliffs')) {
+    const { sea, river } = natureOf(seed);
+    const { stations } = coastOf(seaOf(sea), river);
+    const { wetAt } = riverOf(river);
+    const { bays } = placesBy(seaOf(sea), riverOf(river));
+    for (let n = 1; n < stations.length; n++) {
+      if (stations[n].high >= 0.6 || stations[n - 1].high < 0.6) continue;
+      let end = n;
+      while (end < stations.length && stations[end].high < 0.6) end++;
+      if (end === stations.length) break;
+      const gap = stations.slice(n, end);
+      if (gap.some(({ x, z }) => wetAt(x, z) > -2 || bays.some(([bx, bz]) => Math.hypot(bx - x, bz - z) < 3)) || gap.length * 0.45 > 10) continue;
+      throw new Error(`seed ${seed}: a gap of ${gap.length} pieces at ${gap[0].x.toFixed(1)},${gap[0].z.toFixed(1)}`);
+    }
+  }
+});
+
+test('Pillars and arches differ from their neighbours, and stand in open water', () => {
+  const kinds = new Set();
+  for (const seed of seaSeeds.filter((s) => ['cliffs', 'fjord'].includes(natureOf(s).sea.coast))) {
+    const { sea, river } = natureOf(seed);
+    const { mainland } = seaOf(sea);
+    const { wetAt } = riverOf(river);
+    const { stacks } = coastOf(seaOf(sea), river);
+    if (sea.coast === 'cliffs' && stacks.length < 4) throw new Error(`seed ${seed}: only ${stacks.length}`);
+    const firsts = stacks.filter(({ x, z }, n) => !n || Math.hypot(x - stacks[n - 1].x, z - stacks[n - 1].z) > 4);
+    firsts.forEach(({ kind }, n) => { if (n && kind === firsts[n - 1].kind) throw new Error(`seed ${seed}: two of ${kind} in a row`); });
+    stacks.forEach(({ kind, x, z, home, scale, stretch }, n) => {
+      kinds.add(kind);
+      if (mainland(...home) <= 0) throw new Error(`seed ${seed}: ${kind} does not belong to the water`);
+      if (![x, z, scale, ...stretch].every(Number.isFinite)) throw new Error(`seed ${seed}: ${kind} is broken`);
+      if (kind !== 'buttress' && mainland(x, z) < 0.6) throw new Error(`seed ${seed}: ${kind} on land`);
+      if (wetAt(x, z) > -0.5) throw new Error(`seed ${seed}: ${kind} in the river`);
+      for (const other of stacks.slice(n + 1)) if (Math.hypot(other.x - x, other.z - z) < 0.55) throw new Error(`seed ${seed}: ${kind} stands in ${other.kind}`);
+    });
+  }
+  same(kinds.size, 10, 'kinds');
+  for (const kind of kinds) for (const state of ['', '-ruin']) {
+    if (![...modelShape(`sea-${kind}${state}`).attributes.position.array].every(Number.isFinite)) throw new Error(`${kind}${state} is broken`);
+  }
+});
+
+test('Every coast shows what belongs to it', () => {
+  for (const coast of ['cliffs', 'fjord', 'islands']) {
+    let [high, isles] = [0, 0];
+    for (const seed of seaSeeds.filter((s) => natureOf(s).sea.coast === coast).slice(0, 5)) {
+      const save = walk(Array(150).fill(6000), newSave(seed, natureOf(seed)));
+      const things = landToday(save, day(149));
+      const { tiles, sea, coast: rock, liftOf, props } = createLandscape(seed, things, [], save.nature);
+      high += Math.max(0, ...rock.stations.map((station) => station.high)) > 1 ? 1 : 0;
+      isles += [...tiles.values()].filter(({ islet }) => islet).length > 3 ? 1 : 0;
+      for (let x = -3; x <= 4; x++) for (let z = -3; z <= 4; z++) if (liftOf(x, z) > 0.35) throw new Error(`seed ${seed}: the camp is lifted ${liftOf(x, z)}`);
+      // Rock stands only where we can see it. Its low ends may bend around a corner.
+      for (const { high: tall, out: [ox, oz] } of rock.stations) if (tall > 1.1 && ox + oz <= 0) throw new Error(`seed ${seed}: rock that faces away`);
+      if (coast !== 'islands') for (const { x, z } of tiles.values()) {
+        if (sea.mainland(x, z) > -1 || sea.mainland(x, z) < -3) continue;
+        if (!tiles.has(tileKey(x + 1, z)) && [[2, 0], [1, 1], [1, -1]].every(([dx, dz]) => tiles.has(tileKey(x + dx, z + dz)))) throw new Error(`seed ${seed}: a hole at ${x + 1},${z}`);
+      }
+      const used = things.flatMap((t) => [...t.spots, ...(t.fields ?? []), ...(t.road ?? [])]);
+      for (const [x, z] of used) if (sea.isletAt(x, z)?.deep > 0) throw new Error(`seed ${seed}: built on an island`);
+      if (props.some(({ x, y, z }) => ![x, y, z].every(Number.isFinite))) throw new Error(`seed ${seed}: a thing without a place`);
+      // The depth never jumps, or its colour would show a hard line.
+      for (let x = -30; x < 30; x += 0.7) for (let z = -30; z < 30; z += 0.7) {
+        const [a, b] = [sea.inside(x, z), sea.inside(x + 0.1, z)].map((deep) => Math.max(-3, Math.min(7.5, deep)));
+        if (Math.max(a, b) > -0.5 && Math.abs(a - b) > 0.6) throw new Error(`seed ${seed}: the depth jumps by ${Math.abs(a - b)} at ${x},${z}`);
+      }
+    }
+    if (coast === 'islands' ? isles < 4 || high : high < 4) throw new Error(`${coast}: ${high} lands with rock, ${isles} with islands`);
+  }
+});
+
+test('The land reveals its sea, and nothing is built in it or on the beach', () => {
+  for (const seed of someOfEach) {
+    const save = walk(Array(240).fill(6000), newSave(seed, natureOf(seed)));
+    const things = landToday(save, day(239));
+    const { tiles, tileAt, props, sea, shoreOf } = createLandscape(seed, things, [], save.nature);
+    const count = (kind) => [...tiles.values()].filter((tile) => tile.kind === kind).length;
+    if (count('sea') < 100 || count('beach') < 20) throw new Error(`seed ${seed}: ${count('sea')} of sea, ${count('beach')} of beach`);
+    const used = things.flatMap((t) => [...t.spots, ...(t.fields ?? []), ...(t.road ?? []), ...(t.anomaly?.tiles ?? []), ...(t.bridges ?? []).flatMap(([ax, az, bx, bz]) => [[ax, az], [bx, bz]])]);
+    same(used.filter((tile) => sea.has(tileKey(...tile))), [], `seed ${seed}: built on the coast`);
+    for (const { x, z, kind } of tiles.values()) {
+      same(kind === 'sea', sea.isSea(x, z), `seed ${seed}: ${kind} at ${x},${z}`);
+      const wet = shoreOf(x, z)?.(0.5, 0.5) ?? -1;
+      if (kind === 'sea' && wet <= 0) throw new Error(`seed ${seed}: dry sea at ${x},${z}`);
+      if (kind === 'beach' && wet > 0) throw new Error(`seed ${seed}: wet beach at ${x},${z}`);
+      // No holes: along the coast there is land or sea on both sides, or it ends there.
+      if (kind === 'sea' && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dz]) => !tileAt(x + dx, z + dz))) throw new Error(`seed ${seed}: loose sea at ${x},${z}`);
+    }
+    if (props.some(({ x, y, z }) => ![x, y, z].every(Number.isFinite))) throw new Error('a thing without a place');
+  }
+});
+
+test('The sea is drawn over its edge without jumps, and parts around every rock', () => {
+  let rocks = 0;
+  for (const seed of someOfEach) {
+    const save = walk(Array(150).fill(6000), newSave(seed, natureOf(seed)));
+    const landscape = createLandscape(seed, landToday(save, day(149)), [], save.nature);
+    const { tiles, sea, edgeNear, edgePiece, props } = landscape;
+    let falling = 0;
+    for (const { x, z, kind } of tiles.values()) {
+      if (kind !== 'sea') continue;
+      for (let side = 0; side < 4; side++) {
+        const piece = edgePiece(x, z, side);
+        if (!piece) continue;
+        falling++;
+        const { away, along } = edgeNear((piece.p[0] + piece.q[0]) / 2, (piece.p[2] + piece.q[2]) / 2);
+        if (away > 0.02 || !Number.isFinite(along)) throw new Error(`seed ${seed}: the edge is ${away} from itself`);
+      }
+      // Where the streaks show, places close together are close along the edge as well.
+      const [a, b] = [edgeNear(x, z), edgeNear(x + 0.1, z)];
+      if (a && b && a.away < 2 && a.away > 0.3 && a.clear > 0.7 && b.clear > 0.7 && Math.abs(a.along - b.along) > 1.2) throw new Error(`seed ${seed}: a jump of ${Math.abs(a.along - b.along)} at ${x},${z}`);
+    }
+    if (falling < 8) throw new Error(`seed ${seed}: the sea falls at ${falling} places only`);
+    const { data, width } = drawStones(landscape).image;
+    same(props.filter(({ model, wake }) => model.startsWith('sea-') && !wake?.rock), [], 'rocks without foam');
+    const inSea = props.filter(({ wake }) => wake?.rock);
+    rocks += inSea.length;
+    let drawn = 0;
+    for (let i = width * width; i < width * width * 4; i++) if (data[i * 4 + 2] > 0) drawn++;
+    same(drawn, inSea.length, `seed ${seed}: rocks with foam`);
+  }
+  if (rocks < 10) throw new Error(`only ${rocks} rocks`);
+});
+
+test('Every sea has places for harbours, and islands and beaches keep one for a lighthouse', () => {
+  for (const seed of seaSeeds) {
+    const { sea: plan, river } = natureOf(seed);
+    const sea = seaOf(plan);
+    const { bays, light } = placesBy(sea, riverOf(river));
+    same([bays, light], [plan.bays, plan.light], `seed ${seed}: saved`);
+    if (!bays.length || bays.length > SEA.harbour.most) throw new Error(`seed ${seed}: ${bays.length} bays`);
+    if (light && !(sea.isletAt(...light)?.deep > 0.5) && Math.abs(sea.inside(...light) + 1.1) > 0.4) throw new Error('seed ' + seed + ': a lighthouse beside its island or beach');
+    for (const [x, z, way] of bays) {
+      if (Math.abs(sea.inside(x, z)) > 0.5) throw new Error(`seed ${seed}: a bay away from the shore`);
+      if (sea.inside(x + Math.cos(way) * 3, z + Math.sin(way) * 3) < 1.5) throw new Error(`seed ${seed}: no room to sail`);
+      if (riverOf(river).wetAt(x, z) > -1) throw new Error(`seed ${seed}: a harbour in the river`);
+    }
+  }
+});
+
+test('Harbours and the lighthouse come within the year, never move, and stand in every stage', () => {
+  const models = new Set();
+  for (const seed of someOfEach) {
+    const nature = natureOf(seed);
+    let save = walk(Array(150).fill(6000), newSave(seed, nature));
+    const placed = (n) => landToday(save, day(n)).flatMap(({ harbour, lighthouse }) => [harbour, lighthouse].filter(Boolean));
+    const early = placed(149);
+    save = walk(Array(100).fill(6000), save, 150);
+    const late = placed(249);
+    same(late.slice(0, early.length), early, `seed ${seed}: they have moved`);
+    const things = landToday(save, day(249));
+    same(things.filter(({ lighthouse }) => lighthouse).length, 1, `seed ${seed}: lighthouses`);
+    const [lx, lz] = things.find(({ lighthouse }) => lighthouse).lighthouse;
+    const least = (kinds) => Math.min(99, ...things.filter(({ kind }) => kinds.includes(kind)).flatMap(({ spots }) => spots).map(([x, z]) => Math.hypot(x - lx, z - lz)));
+    if (least(['settlement', 'farm']) < 4.5) throw new Error('seed ' + seed + ': a house ' + least(['settlement', 'farm']) + ' from the lighthouse');
+    if (least(['oldwood']) < 3) throw new Error('seed ' + seed + ': giants at the lighthouse');
+    if (!things.some(({ harbour }) => harbour)) throw new Error(`seed ${seed}: no harbour`);
+    for (const stage of Object.keys(STAGE_LOOK)) {
+      const { props } = createLandscape(seed, things.map((t) => ({ ...t, stage })), [], nature);
+      for (const { model, x, y, z } of props) {
+        if (![x, y, z].every(Number.isFinite)) throw new Error(`seed ${seed}: ${model} has no proper place`);
+        models.add(model);
+      }
+      same(props.some(({ model }) => model.startsWith('pier-')), true, `seed ${seed}: a pier`);
+      if (stage === 'weeds') same(props.some(({ model }) => /^boat-.*-worn$/.test(model)), true, `seed ${seed}: waterlogged boats`);
+      if (stage === 'ruins') same(props.some(({ model }) => /^boat-.*-dead$/.test(model)), true, `seed ${seed}: stranded boats`);
+      if (stage === 'ruins' || stage === 'weeds') same(props.some(({ berth }) => berth), false, 'boats that still sail in ruins');
+    }
+  }
+  for (const name of LIGHTHOUSES) for (const state of ['', '-worn', '-ruin']) models.add(`lighthouse-${name}${state}`);
+  for (const model of models) if (![...modelShape(model).attributes.position.array].every(Number.isFinite)) throw new Error(`${model} is broken`);
+});
+
+test('Boats have a deck that can be seen from above', () => {
+  for (const kind of ['row', 'fishing', 'sail', 'cutter', 'ferry']) {
+    const shape = modelShape(`boat-${kind}`);
+    const { array } = (shape.index ? shape.toNonIndexed() : shape).attributes.position;
+    let up = 0; // level surfaces: those of cabins cancel out, top and bottom, so that the deck is left
+    for (let i = 0; i < array.length; i += 9) {
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = array.slice(i, i + 9);
+      if (ay > 0.03 && Math.max(Math.abs(ay - by), Math.abs(ay - cy)) < 1e-4) up += ((bz - az) * (cx - ax) - (bx - ax) * (cz - az)) / 2;
+    }
+    if (!(up > 0.02)) throw new Error(`boat-${kind}: ${up}`);
+  }
+});
+
+test('Boats keep to the open sea, and are home by night, in a storm and when neglected', () => {
+  for (const seed of someOfEach) {
+    const save = walk(Array(200).fill(6000), newSave(seed, natureOf(seed)));
+    const landscape = createLandscape(seed, landToday(save, day(199)), [], save.nature);
+    let last = seed + 7;
+    const fleet = createFleet(() => (last = (last * 48271) % 2147483647) / 2147483647);
+    fleet.settle(landscape);
+    const boats = [...fleet.boats.values()];
+    const went = new Set();
+    for (let t = 0; t < 4000; t++) {
+      fleet.step(0.1);
+      const out = boats.filter(({ doing }) => doing !== 'moored');
+      if (out.length > BOATS.most) throw new Error('too many boats: ' + out.length);
+      out.forEach((a, i) => out.slice(i + 1).forEach((b) => { if (Math.hypot(a.x - b.x, a.z - b.z) < 1) throw new Error('seed ' + seed + ': ' + a.kind + ' and ' + b.kind + ' meet while ' + a.doing + ' and ' + b.doing); }));
+      for (const boat of boats) {
+        if (boat.doing !== 'moored') went.add(boat);
+        if (!(landscape.sea.inside(boat.x, boat.z) > 0.1) || landscape.tileAt(Math.round(boat.x), Math.round(boat.z))?.kind !== 'sea') throw new Error(`seed ${seed}: a ${boat.kind} on land while ${boat.doing}`);
+        if (boat.was && Math.hypot(boat.x - boat.was[0], boat.z - boat.was[1]) > (t ? 0.2 : 99)) throw new Error(`seed ${seed}: a ${boat.kind} jumps`);
+        boat.was = [boat.x, boat.z];
+      }
+    }
+    if (went.size < 2) throw new Error(`seed ${seed}: only ${went.size} of ${boats.length} boats went out`);
+    for (let t = 0; t < 6000 && boats.some(({ doing }) => doing !== 'moored'); t++) fleet.step(0.1, seed % 2 ? { night: true } : { storm: true });
+    same(boats.filter(({ doing }) => doing !== 'moored').length, 0, `seed ${seed}: still out`);
+  }
+});
+
+test('A sea from before harbours keeps everything, and gets them as it grows', () => {
+  const [seed] = someOfEach;
+  const nature = natureOf(seed);
+  const { bays, light, ...sea } = nature.sea;
+  const save = walk(Array(100).fill(6000), newSave(seed, { ...nature, sea }));
+  const old = { ...save, land: save.land?.map?.(({ harbour, lighthouse, ...thing }) => thing) ?? save.land };
+  const later = walk(Array(60).fill(6000), { ...old, entries: old.entries.map((entry) => (entry.growth ? { ...entry, growth: (({ harbour, lighthouse, ...growth }) => growth)(entry.growth) } : entry)) }, 100);
+  const things = landToday(later, day(159));
+  same([things.some(({ harbour }) => harbour), things.some(({ lighthouse }) => lighthouse)], [true, true], 'harbour and lighthouse');
+});
+
 test('A land from before rivers keeps everything, and gets one outside what has grown', () => {
-  const { river, rift, ...nature } = natureOf(77);
+  const { river, rift, sea, ...nature } = natureOf(77);
   const old = { ...walk(Array(120).fill(6000), newSave(77, nature)), version: 4 };
   const storage = pretendStorage({ a: JSON.stringify(old) });
   let save = createStore('a', storage).read();
   same([save.land, save.entries], [old.land, old.entries], 'nothing lost');
-  same(save.nature.rift, null, 'only new lands get a rift');
+  same([save.nature.rift, save.nature.sea], [null, null], 'only new lands get a rift or a sea');
   const kinds = (l) => [...l.tiles.values()].map((t) => [t.x, t.z, t.kind]);
   same(kinds(createLandscape(77, landToday(save, day(119)), [], save.nature)), kinds(createLandscape(77, landToday(old, day(119)), [], nature)), 'the same land');
   for (let n = 120; n < 330; n++) save = enterSteps(save, day(n), 6000);
@@ -1088,8 +1396,11 @@ test('Each sample walker lives a believable year, the same one every time', () =
 });
 
 const list = document.getElementById('results');
+// With ?part=1/4 only every fourth test runs, so that four tabs can share the work.
+const [part, parts] = (new URLSearchParams(location.search).get('part') ?? '1/1').split('/').map(Number);
+const chosen = tests.filter((_, i) => i % parts === part - 1);
 let failed = 0;
-for (const { name, run } of tests) {
+for (const { name, run } of chosen) {
   const item = document.createElement('li');
   item.className = 'pass';
   item.textContent = name;
@@ -1103,5 +1414,5 @@ for (const { name, run } of tests) {
   list.append(item);
 }
 document.getElementById('summary').textContent = failed
-  ? `${failed} of ${tests.length} tests failed`
-  : `All ${tests.length} tests passed`;
+  ? `${failed} of ${chosen.length} tests failed`
+  : `All ${chosen.length} tests passed`;

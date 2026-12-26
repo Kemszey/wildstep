@@ -6,6 +6,8 @@ import { createClock } from './clock.js';
 import { createStore, REAL_SAVE, TEST_SAVE } from './save.js';
 import { auroraAt, weatherAt } from './forecast.js';
 import { createAurora } from './aurora.js';
+import { createBeam } from './lighthouse.js';
+import { createSpray } from './spray.js';
 import { createWeather } from './weather.js';
 import { seasonName, yearAt } from './seasons.js';
 import { setUpEntry } from './entry.js';
@@ -37,6 +39,8 @@ function setUpMap(panel) {
   const land = createLand(view.scene, save.seed, save.nature);
   const weather = createWeather(view, { calm: prefersCalm(), onThunder: land.startle });
   const aurora = createAurora(view.scene, view.refreshMood);
+  const beam = createBeam(view.scene);
+  const spray = createSpray(view.scene, { calm: prefersCalm() });
   let shown = null;
   let latestSave = save;
   let lively = 1; // the share of the land that is not overgrown
@@ -66,6 +70,8 @@ function setUpMap(panel) {
     const newGrowth = land.update(things, cleared, !first && !quick && !prefersCalm());
     weather.fitTo(land.landscape());
     aurora.fitTo(land.landscape());
+    beam.fitTo(land.landscape());
+    spray.fitTo(land.landscape());
     view.fitTo(land.radius());
     if (first) view.startAtHome();
     if (quick) view.showWhole();
@@ -83,6 +89,8 @@ function setUpMap(panel) {
     before = now;
     weather.tick(seconds);
     aurora.tick(seconds);
+    beam.tick(seconds);
+    spray.tick(view.camera);
     if (!prefersCalm()) land.live(seconds, view.isNight());
     return land.tick(now);
   });

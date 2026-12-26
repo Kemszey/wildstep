@@ -10,6 +10,8 @@ import { sharesOf } from './seasons.js';
 const WIND = new THREE.Vector2(0.8, -0.6);
 const NO_LAND = -99;
 const HALF = Math.SQRT1_2;
+// How high the sea goes in this wind: 0 on an ordinary day, 1 in the heaviest storm.
+const heaveIn = ({ wind }) => Math.min(1, Math.max(0, (wind - 1) / 1.6));
 
 // How strong each part should be for a kind of weather. `storm` is how hard the wind
 // drives whatever falls: 0 is straight down, 1 is a roaring storm or a blizzard.
@@ -308,6 +310,7 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
   const now = { ...goal };
   let drift = Math.random();
   let clock = 0;
+  let hurried = 0; // how far storms have pushed the waves on
   let nextBolt = 2;
   let sinceBolt = Infinity;
   let mood = '';
@@ -315,7 +318,7 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
   // Tells the rain where there is land to fall on.
   function fitTo(landscape) {
     radius = landscape.radius;
-    places = [...landscape.tiles.values()].map(({ x, z, kind }) => [x, landscape.rift.inside(x, z) > 0.3 ? -1.4 : kind === 'water' || kind === 'river'
+    places = [...landscape.tiles.values()].map(({ x, z, kind }) => [x, landscape.rift.inside(x, z) > 0.3 ? -1.4 : ['water', 'river', 'sea'].includes(kind)
       ? landscape.waterLevel : landscape.cornersOf(x, z).reduce((sum, corner) => sum + corner[1], 0) / 4, z]);
     const reach = Math.ceil(radius) + 1;
     const size = reach * 2 + 1;
@@ -332,6 +335,7 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
     shares = sharesOf(season.year);
     lively = season.lively;
     if (atOnce) Object.assign(now, goal);
+    if (atOnce && !calm) LIFE.heave.value = heaveIn(goal);
   }
 
   function throwBolt(tilesSeen) {
@@ -380,6 +384,11 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
     const gust = 1 + storm * (0.2 * Math.sin(clock * 0.9) + 0.1 * Math.sin(clock * 2.1 + 1));
     LIFE.wind.value = calm ? 1 : now.wind * gust;
     if (!calm) {
+      // The sea needs time to rise, and longer to rest again. It never follows single gusts.
+      const high = heaveIn(now);
+      LIFE.heave.value += (high - LIFE.heave.value) * (1 - Math.exp(-seconds / (high > LIFE.heave.value ? 3 : 7)));
+      hurried = (hurried + seconds * 0.55 * LIFE.heave.value) % 3600;
+      LIFE.roll.value = LIFE.time.value + hurried;
       drift = (drift + seconds * 0.006 * now.wind) % 1;
       LIFE.drift.value.addScaledVector(WIND, -seconds * 0.07 * now.wind);
     }

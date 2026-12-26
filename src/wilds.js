@@ -26,6 +26,55 @@ export function makeWilds({ build, box, post, cone, ball, LAMP, SEASONAL, twigs 
       { shape: stone(0.16), hex: 0x7d8388, at: [0, -0.06, 0], stretch: [1.08, 0.75, 0.92], turn: [0.1, 0.3, 0] },
     ]),
 
+    // By the sea: a rock with a dark foot under water, dune grass, driftwood and shells.
+    'sea-rock': () => build([
+      { shape: stone(0.26), hex: 0xe6e6e6, at: [0, 0.1, 0], stretch: [1.1, 1.05, 0.9], turn: [0.4, 0.8, 0.2] },
+      { shape: stone(0.17), hex: 0xd2d4d4, at: [0.24, 0.03, 0.08], stretch: [1, 0.9, 1.1], turn: [0.9, 0.2, 0.5] },
+      { shape: stone(0.32), hex: 0x5d686c, at: [0.03, -0.12, 0.01], stretch: [1.15, 0.7, 1], turn: [0.1, 0.3, 0] },
+    ]),
+    // A pillar that the sea has cut off from the cliffs, with grass still on top.
+    'sea-stack': () => build([
+      { shape: post(0.28, 0.3, 0.5, 7), hex: 0xf4f1e8, at: [0.02, 1.02, 0], turn: [0, 0.4, 0.03] },
+      { shape: post(0.31, 0.35, 0.5, 7), hex: 0xe9e5da, at: [0, 0.56, 0.01], turn: [0, 0.8, 0] },
+      { shape: post(0.35, 0.42, 0.36, 7), hex: 0xf1ede2, at: [-0.01, 0.16, 0], turn: [0, 0.2, 0] },
+      { shape: post(0.43, 0.47, 0.16, 8), hex: 0x8d977c, at: [0, -0.03, 0], turn: [0, 0.6, 0] },
+      { shape: post(0.27, 0.3, 0.08, 7), hex: 0x7fa650, at: [0.02, 1.3, 0], turn: [0, 0.4, 0.03], season: GRASS },
+      { shape: stone(0.15), hex: 0xe4e0d4, at: [0.5, 0.02, 0.12], turn: [0.9, 0.2, 0.5] },
+    ]),
+    'sea-stack-ruin': () => build([
+      { shape: post(0.24, 0.35, 0.42, 7), hex: 0xe9e5da, at: [0.03, 0.5, 0.01], turn: [0.16, 0.8, 0.12] },
+      { shape: post(0.35, 0.42, 0.36, 7), hex: 0xf1ede2, at: [-0.01, 0.16, 0], turn: [0, 0.2, 0] },
+      { shape: post(0.43, 0.47, 0.16, 8), hex: 0x8d977c, at: [0, -0.03, 0], turn: [0, 0.6, 0] },
+      { shape: post(0.22, 0.27, 0.5, 7), hex: 0xf4f1e8, at: [0.62, 0.02, 0.2], turn: [1.3, 0.3, 0.5] },
+      { shape: stone(0.2), hex: 0xe4e0d4, at: [0.36, 0.02, -0.4], turn: [0.9, 0.2, 0.5] },
+    ]),
+    // A gate that the waves have worn through the chalk. In ruins its roof has come down.
+    'sea-arch': () => build([
+      { shape: post(0.36, 0.4, 0.66, 7), hex: 0xf4f1e8, at: [-0.42, 0.95, 0], turn: [0, 0.3, 0.03] },
+      { shape: post(0.4, 0.46, 0.66, 7), hex: 0xe9e5da, at: [-0.45, 0.3, 0], turn: [0, 0.7, 0] },
+      { shape: post(0.21, 0.29, 1.02, 6), hex: 0xf1ede2, at: [0.6, 0.45, 0.02], turn: [0, 0.8, 0.09] },
+      { shape: post(0.52, 0.44, 0.38, 9), hex: 0xf4f1e8, at: [0.2, 0.88, 0], turn: [0.04, 0.1, -0.1], stretch: [1.25, 1, 0.56] },
+      { shape: post(0.47, 0.52, 0.07, 9), hex: 0x7fa650, at: [0.21, 1.09, 0], turn: [0.04, 0.1, -0.1], stretch: [1.25, 1, 0.56], season: GRASS },
+      { shape: post(0.33, 0.37, 0.08, 7), hex: 0x7fa650, at: [-0.41, 1.3, 0], turn: [0, 0.3, 0.03], season: GRASS },
+      { shape: post(0.47, 0.51, 0.16, 8), hex: 0x8d977c, at: [-0.45, -0.03, 0] },
+      { shape: post(0.31, 0.35, 0.16, 8), hex: 0x8d977c, at: [0.63, -0.03, 0.02] },
+    ]),
+    'sea-arch-ruin': () => build([
+      { shape: post(0.24, 0.36, 0.85, 7), hex: 0xf1ede2, at: [-0.52, 0.35, 0], turn: [0, 0.3, -0.08] },
+      { shape: post(0.16, 0.3, 0.6, 6), hex: 0xe9e5da, at: [0.5, 0.22, 0.02], turn: [0, 0.8, 0.14] },
+      { shape: post(0.37, 0.41, 0.16, 8), hex: 0x8d977c, at: [-0.55, -0.03, 0] },
+      { shape: post(0.31, 0.35, 0.16, 8), hex: 0x8d977c, at: [0.54, -0.03, 0.02] },
+      { shape: stone(0.3), hex: 0xf6f3ea, at: [0, 0.02, 0.06], turn: [0.5, 0.2, 0.9] },
+      { shape: stone(0.2), hex: 0xe4e0d4, at: [0.12, 0.02, -0.36], turn: [0.9, 0.2, 0.5] },
+    ]),
+    marram: () => build(around(9, (angle, i) => leaning(cone(0.011, 0.24 + (i % 4) * 0.045, 3), [0xb5bd78, 0xa3b069, 0xc6c78a][i % 3], angle, 0.03 + (i % 3) * 0.02, 0.12, 0.28 + (i % 3) * 0.2, { sway: 2.6 }))),
+    driftwood: () => build([
+      { shape: post(0.018, 0.035, 0.62), hex: 0xb9ad9b, at: [0, 0.03, 0], turn: [0, 0.3, 1.52] },
+      { shape: post(0.008, 0.018, 0.24, 4), hex: 0xaca08e, at: [0.14, 0.08, 0.06], turn: [0.9, 0, 0.7] },
+      { shape: post(0.007, 0.015, 0.18, 4), hex: 0xc4b9a8, at: [-0.12, 0.07, -0.03], turn: [-0.8, 0, -0.4] },
+    ]),
+    shell: () => build([{ shape: cone(0.035, 0.022, 6), hex: 0xffffff, at: [0, 0.018, 0], stretch: [1, 1, 0.8] }]),
+
     // Trees
     spruce: () => build([
       { shape: post(0.03, 0.05, 0.2), hex: 0x5d4532, at: [0, 0.1, 0] },

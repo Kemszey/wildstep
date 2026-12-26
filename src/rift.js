@@ -5,6 +5,7 @@
 // It runs across the screen, more or less tilted, so that we always look at its far wall.
 import { RIFT } from './settings.js';
 import { riverOf } from './rivers.js';
+import { seaOf } from './sea.js';
 import { deepAt } from './cliffs.js';
 import { randomAt } from './world.js';
 
@@ -172,14 +173,41 @@ export function planRift(seed, river) {
   return { river, rift: null };
 }
 
-// The river and the rift together: everything the land reveals but never builds on.
+// The river and the rift or the sea together: everything the land reveals but never builds on.
 export function courseOf(nature) {
   const river = riverOf(nature?.river);
   const rift = riftOf(nature?.rift);
-  if (!rift.exists) return { ...river, rift, isStream: river.has };
+  const sea = seaOf(nature?.sea);
+  if (!rift.exists && !sea.exists) return { ...river, rift, sea, isStream: river.has };
+  if (sea.exists) {
+    return {
+      exists: true,
+      rift,
+      sea,
+      isStream: (key) => river.has(key) && !sea.has(key),
+      wetAt: river.wetAt,
+      riverPlan: nature.river, // which coastOf needs
+      has: (key) => sea.has(key) || river.has(key),
+      side: river.side,
+      missing(ground, tiles) {
+        // Where the river runs out, each of them reveals the other.
+        const list = [];
+        const all = new Set(ground);
+        let last = tiles;
+        for (let i = 0; i < 3; i++) {
+          const more = [];
+          for (const part of [river, sea]) for (const tile of part.missing(all, [...last, ...more])) { all.add(`${tile[0]},${tile[1]}`); more.push(tile); }
+          list.push(...more);
+          last = more;
+        }
+        return list;
+      },
+    };
+  }
   return {
     exists: true,
     rift,
+    sea,
     isStream: (key) => river.has(key) && !rift.has(key),
     has: (key) => rift.has(key) || river.has(key),
     side: (x, z) => river.side(x, z) + rift.side(x, z) * 10,

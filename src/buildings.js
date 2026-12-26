@@ -20,13 +20,13 @@ const shapeOf = (corners) => {
 };
 // Roof shapes. `w` and `d` are half the width and depth, and `h` is the height.
 // The two slopes of a pitched roof, and the triangles of wall at its ends.
-const slopes = (w, d, h) => shapeOf([
+export const slopes = (w, d, h) => shapeOf([
   [-w, 0, d], [w, 0, d], [w, h, 0], [-w, 0, d], [w, h, 0], [-w, h, 0],
   [w, 0, -d], [-w, 0, -d], [-w, h, 0], [w, 0, -d], [-w, h, 0], [w, h, 0],
 ]);
-const ends = (w, d, h) => shapeOf([[w, 0, d], [w, 0, -d], [w, h, 0], [-w, 0, -d], [-w, 0, d], [-w, h, 0]]);
+export const ends = (w, d, h) => shapeOf([[w, 0, d], [w, 0, -d], [w, h, 0], [-w, 0, -d], [-w, 0, d], [-w, h, 0]]);
 // Four sides leaning in to a smaller top, which is `tw` by `td`.
-const hipped = (w, d, tw, td, h) => {
+export const hipped = (w, d, tw, td, h) => {
   const low = [[-w, 0, d], [w, 0, d], [w, 0, -d], [-w, 0, -d]];
   const top = [[-tw, h, td], [tw, h, td], [tw, h, -td], [-tw, h, -td]];
   const sides = [0, 1, 2, 3].flatMap((i) => {

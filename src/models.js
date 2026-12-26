@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { makeBuildings } from './buildings.js';
 import { makeWonders } from './wonders.js';
 import { makeWilds } from './wilds.js';
+import { makeStacks } from './stacks.js';
+import { makeHarbours } from './harbourshapes.js';
 import { makeBridges } from './bridges.js';
 
 // What `glow` means on a piece of a model.
@@ -10,6 +12,8 @@ const WINDOW = 1; // somebody's window: lit after dark when they are at home
 const LAMP = 0.55; // lit all night
 const FLAME = 2;  // always lit, and flickers
 const AFLOAT = 4; // a hover that rides on the waves of a lake
+const SAILS = 5; // the same on the sea, for boats
+const WAKE = 6; // foam behind a boat that sails; what is after the point tells when each sliver begins
 const SPIN = -1;  // turns with the wind, like the sails of a windmill
 
 // The parts of an animal that move, and the soft shadow it carries along.
@@ -254,7 +258,7 @@ const makers = {
 
 Object.assign(makers, makeBuildings({ build, box, post, cone, ball, WINDOW, LAMP, SPIN, PARTS, SEASONAL, twigs }));
 
-Object.assign(makers, makeWilds({ build, box, post, cone, ball, LAMP, SEASONAL, twigs }));
+Object.assign(makers, makeWilds({ build, box, post, cone, ball, LAMP, SEASONAL, twigs }), makeStacks({ build, SEASONAL }), makeHarbours({ build, box, post, cone, ball, WINDOW, LAMP, SAILS, WAKE }));
 
 const makeWonder = makeWonders({ build, box, post, cone, ball });
 const makeBridge = makeBridges({ build, box, post, ball, LAMP });
