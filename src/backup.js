@@ -7,6 +7,7 @@
 // FORMAT and keep reading the older ones.
 import { landToday, upgrade } from './rules.js';
 import { looksRight, NEWEST } from './save.js';
+import { BACKUP } from './settings.js';
 import { createLandscape } from './landscape.js';
 
 const FORMAT = 1;
@@ -72,7 +73,7 @@ export function createVault(name, dayName = null, storage = localStorage) {
     // The land of now, or null if it cannot be read.
     land() { const save = readAs(name); return looksRight(save) ? save : null; },
     // The day of the last backup of this land, or null.
-    lastBackup() { const last = readAs(dateName); return last && last.seed === readAs(name)?.seed ? last.date : null; },
+    lastBackup(seed = readAs(name)?.seed) { const last = readAs(dateName); return last && last.seed === seed ? last.date : null; },
     noteBackup: (date) => put(dateName, JSON.stringify({ date, seed: readAs(name).seed })),
     open: ({ save, made }) => replace({ save: JSON.stringify(save), backup: JSON.stringify({ date: made, seed: save.seed }), day: made }, true),
     before() { try { const save = JSON.parse(readAs(beforeName).save); return looksRight(save) ? save : null; } catch { return null; } },
@@ -92,7 +93,15 @@ export function sumUp(save) {
   return `${walked.length} ${walked.length === 1 ? 'day' : 'days'} walked, last on ${inWords(last)}`;
 }
 
+const daysFrom = (day, today) => Math.round((dateOf(today) - dateOf(day)) / DAY_MS);
+
+// Whether it is time for a new backup. A land that has not changed since the last one needs none.
+export function isDue({ entries }, last, today) {
+  const fresh = entries.map(({ date }) => date).filter((date) => !last || date > last).sort();
+  return fresh.length > 0 && daysFrom(last ?? fresh[0], today) > BACKUP.remindAfter;
+}
+
 export function ago(day, today) {
-  const days = Math.round((dateOf(today) - dateOf(day)) / DAY_MS);
+  const days = daysFrom(day, today);
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 }

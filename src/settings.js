@@ -509,3 +509,7 @@ export const HOUSES = {
     roofs: [0x8a4038, 0x55604f, 0x3f5f78, 0xa85a40, 0x4a5058, 0x6a7a48, 0x9a6a3a, 0x5c4a58],
   },
 };
+
+// Backups. The button gets a small dot when the last one is older than this many days, or when a land
+// of that age has none, but only if something was walked since.
+export const BACKUP = { remindAfter: 14 };

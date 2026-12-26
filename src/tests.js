@@ -3,7 +3,7 @@ import {
   addAnomaly, addDays, advanceTo, clearedToday, enterSteps, isLost, isLocked, isUnusuallyHigh, landToday, newSave, parseSteps, usualSteps,
 } from './rules.js';
 import { createStore } from './save.js';
-import { createVault, pack, sumUp, unpack } from './backup.js';
+import { createVault, isDue, pack, sumUp, unpack } from './backup.js';
 import { realDay } from './clock.js';
 import { findLakes, createWorld, tileKey } from './world.js';
 import { chancesIn, natureOf } from './nature.js';
@@ -347,6 +347,15 @@ test('Opening a backup keeps the land from before, and going back returns it', (
   storage.items.a = JSON.stringify(newSave(9));
   same(vault.lastBackup(), null, 'another land has no backup yet');
   same(sumUp(mine).startsWith('2 days walked'), true, sumUp(mine));
+});
+
+test('A new backup is due after two weeks, but only if there is something new', () => {
+  const save = walk(Array(10).fill(6000));
+  same([14, 15].map((n) => isDue(save, null, day(n))), [false, true], 'never made one');
+  same([18, 19].map((n) => isDue(save, day(4), day(n))), [false, true], 'made one on day 4');
+  same(isDue(save, day(9), day(200)), false, 'nothing new since');
+  same(isDue(newSave(1), null, day(200)), false, 'an empty land');
+  same(isDue(save, day(40), day(12)), false, 'a clock that was wrong');
 });
 
 test('A full browser store changes nothing', () => {

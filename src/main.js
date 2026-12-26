@@ -118,6 +118,7 @@ if (save) {
     if (latest.seed !== save.seed) { location.reload(); return; }
     showLand(latest, panel?.isPlaying());
     panel?.show(latest);
+    backup.remind(latest);
   } });
   panel?.connect(entry.refresh);
   const news = backup.news();

@@ -45,6 +45,19 @@ body {
   top: calc(92px + env(safe-area-inset-top));
 }
 
+/* A new backup is due. */
+#backups.due::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  border: 3px solid #12171c;
+  border-radius: 50%;
+  background: #ffd76a;
+}
+
 #recentre:hover,
 #backups:hover {
   background: #2b353e;

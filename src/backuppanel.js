@@ -1,5 +1,5 @@
 // The button and the panel to save and open a backup. What is in the file: see backup.js.
-import { ago, createVault, inWords, pack, sumUp, unpack } from './backup.js';
+import { ago, createVault, inWords, isDue, pack, sumUp, unpack } from './backup.js';
 
 const NEWS = 'wildstep-news'; // what to say once the page has loaded again
 
@@ -26,12 +26,22 @@ export function setUpBackup({ name, dayName, clock, test, isBusy }) {
   const find = (selector) => dialog.querySelector(selector);
   const picker = find('input[type="file"]');
   const [menu, ask, status] = [find('.menu'), find('.ask'), find('.status')];
+  const button = document.getElementById('backups');
   let answer = null; // what "Replace" will do
 
+  // A small dot on the button when a new backup is due. Nothing pops up.
+  function remind(land) {
+    const due = land !== null && isDue(land, vault.lastBackup(land.seed), clock.today());
+    button.classList.toggle('due', due);
+    button.title = due ? 'Backup: time for a new one' : 'Backup';
+    button.setAttribute('aria-label', button.title);
+    return due;
+  }
+
   function show(text = '') {
-    const last = vault.lastBackup();
-    find('.last').textContent = last ? `Last backup: ${ago(last, clock.today())}` : 'No backup of this land yet.';
-    find('.save').disabled = !vault.land()?.entries.length;
+    const [land, last] = [vault.land(), vault.lastBackup()];
+    find('.last').textContent = (last ? `Last backup: ${ago(last, clock.today())}.` : 'No backup of this land yet.') + (remind(land) ? ' Time for a new one.' : '');
+    find('.save').disabled = !land?.entries.length;
     const before = vault.before();
     find('.back').hidden = !before?.entries.length;
     menu.hidden = false;
@@ -99,7 +109,7 @@ export function setUpBackup({ name, dayName, clock, test, isBusy }) {
     }
   }
 
-  document.getElementById('backups').addEventListener('click', () => {
+  button.addEventListener('click', () => {
     if (isBusy()) return;
     show();
     dialog.showModal();
@@ -142,6 +152,7 @@ export function setUpBackup({ name, dayName, clock, test, isBusy }) {
   if (matchMedia('(display-mode: standalone)').matches) protect();
 
   return {
+    remind,
     // What the last page wanted to say, once.
     news() {
       const text = sessionStorage.getItem(NEWS) ?? '';
