@@ -43,6 +43,13 @@
     </svg>
   </button>
 
+  <button id="backups" type="button" aria-label="Backup" title="Backup">
+    <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor"
+         stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3v11M7.5 9.5 12 14l4.5-4.5M4 16v3.5h16V16"/>
+    </svg>
+  </button>
+
   <form id="entry" autocomplete="off" novalidate hidden>
     <p id="status" role="status"></p>
     <label for="steps">Today's steps</label>
@@ -58,6 +65,25 @@
       <button value="yes">Yes, save it</button>
       <button value="no" autofocus>No, change it</button>
     </form>
+  </dialog>
+
+  <dialog id="backup" aria-labelledby="backup-title">
+    <h2 id="backup-title">Backup</h2>
+    <div class="menu">
+      <p>A backup is a file with your whole land and all your steps. Keep it somewhere safe, or open it on another device.</p>
+      <p class="last"></p>
+      <button class="save" type="button">Save a backup</button>
+      <button class="open quiet" type="button">Open a backup</button>
+      <button class="back quiet" type="button" hidden>Go back to your other land</button>
+      <input type="file" hidden>
+    </div>
+    <div class="ask" hidden>
+      <p class="question"></p>
+      <button class="yes" type="button">Yes, replace it</button>
+      <button class="no quiet" type="button">No, keep my land</button>
+    </div>
+    <p class="status" role="status"></p>
+    <button class="close quiet" type="button">Close</button>
   </dialog>
 
   <p id="message" role="alert" hidden></p>

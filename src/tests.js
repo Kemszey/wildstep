@@ -3,6 +3,7 @@ import {
   addAnomaly, addDays, advanceTo, clearedToday, enterSteps, isLost, isLocked, isUnusuallyHigh, landToday, newSave, parseSteps, usualSteps,
 } from './rules.js';
 import { createStore } from './save.js';
+import { createVault, pack, sumUp, unpack } from './backup.js';
 import { realDay } from './clock.js';
 import { findLakes, createWorld, tileKey } from './world.js';
 import { chancesIn, natureOf } from './nature.js';
@@ -286,6 +287,74 @@ test('A damaged or newer save is refused and left untouched', () => {
     fails(() => createStore('a', storage).read(), text);
     same(storage.items.a, text);
   }
+});
+
+const refused = (run, words) => {
+  try { run(); } catch (error) { if (error.forUser && error.message.includes(words)) return; throw error; }
+  throw new Error('should have been refused: ' + words);
+};
+
+test('A backup brings back exactly the same land, in every kind of land', () => {
+  for (const seed of [3, 4, 6, 7, 14, 118]) {
+    const save = walk(Array(60).fill(6000), newSave(seed, natureOf(seed)));
+    const found = unpack(pack(save, { made: day(59), test: false }), { today: day(80), test: false });
+    same(found, { save, made: day(59) });
+  }
+  // Some apps add a mark or an empty line.
+  const save = walk([5000]);
+  same(unpack('\uFEFF' + pack(save, { made: day(0), test: false }) + '\r\n', { today: day(0), test: false }).save, save);
+});
+
+test('Backups of older versions can still be opened', () => {
+  const { nature, ...old } = { ...walk(Array(20).fill(6000), newSave(77, null)), version: 3 };
+  const { save } = unpack(pack(old, { made: day(19), test: false }), { today: day(19), test: false });
+  same([save.version, save.land, save.entries], [5, old.land, old.entries]);
+});
+
+test('Damaged, strange, newer and test files are refused, with a reason', () => {
+  const save = walk([5000, 6000, 7000]);
+  const text = pack(save, { made: day(2), test: false });
+  const open = (file, test = false) => () => unpack(file, { today: day(2), test });
+  for (const other of ['', 'hello', '{}', 'null', '[1]', '{"app":"other"}']) refused(open(other), 'not a Wildstep backup');
+  refused(open(text.slice(0, -40)), 'damaged');
+  refused(open(text.replace('6000', '6001')), 'damaged');
+  refused(open(pack({ ...save, seed: 'x' }, { made: day(2), test: false })), 'damaged');
+  refused(open(pack({ ...save, land: [{}] }, { made: day(2), test: false })), 'damaged');
+  refused(open(pack({ ...save, version: 6 }, { made: day(2), test: false })), 'newer version');
+  refused(open(text.replace('"format":1', '"format":2')), 'newer version');
+  refused(open(pack(save, { made: day(2), test: true })), 'test mode');
+  same(open(text, true)().save, save, 'a real one opens in test mode');
+});
+
+test('Opening a backup keeps the land from before, and going back returns it', () => {
+  const [mine, wrong, right] = [walk([5000, 6000], newSave(1)), walk([4000], newSave(2)), walk([7000], newSave(3))];
+  const storage = pretendStorage({ a: JSON.stringify(mine), day: day(1), other: 'untouched' });
+  const vault = createVault('a', 'day', storage);
+  same([vault.lastBackup(), vault.before()], [null, null]);
+  vault.noteBackup(day(1));
+  vault.open({ save: wrong, made: day(0) });
+  same([vault.land(), vault.before(), vault.lastBackup(), storage.items.day], [wrong, mine, day(0), day(0)]);
+  vault.open({ save: right, made: day(0) });
+  same([vault.land(), vault.before()], [right, mine], 'after a second file');
+  vault.goBack();
+  same([vault.land(), vault.before(), vault.lastBackup(), storage.items.day], [mine, right, day(1), day(1)], 'back');
+  vault.open({ save: wrong, made: day(0) });
+  same(vault.before(), mine, 'mine is kept again');
+  storage.items.a = JSON.stringify(walk([4000, 5000], newSave(2)));
+  vault.open({ save: right, made: day(0) });
+  same(vault.before().entries.length, 2, 'a land that was walked on is kept');
+  same(storage.items.other, 'untouched');
+  storage.items.a = JSON.stringify(newSave(9));
+  same(vault.lastBackup(), null, 'another land has no backup yet');
+  same(sumUp(mine).startsWith('2 days walked'), true, sumUp(mine));
+});
+
+test('A full browser store changes nothing', () => {
+  const storage = pretendStorage({ a: JSON.stringify(walk([5000])) });
+  const was = storage.items.a;
+  const full = { getItem: (key) => storage.getItem(key), removeItem: (key) => storage.removeItem(key), setItem() { throw new Error('full'); } };
+  fails(() => createVault('a', null, full).open({ save: walk([4000], newSave(2)), made: day(0) }), 'a full store');
+  same(storage.items.a, was);
 });
 
 test('The starting land has no gaps, for 500 seeds', () => {

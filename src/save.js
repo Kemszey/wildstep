@@ -6,8 +6,10 @@ export const TEST_SAVE = 'wildstep-test-save';
 
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
-function looksRight(save) {
-  return save !== null && typeof save === 'object' && [1, 2, 3, 4, 5].includes(save.version)
+export const NEWEST = 5; // the version of the saves this app writes
+
+export function looksRight(save) {
+  return save !== null && typeof save === 'object' && Number.isInteger(save.version) && save.version >= 1 && save.version <= NEWEST
     && Number.isInteger(save.seed) && Number.isInteger(save.missed)
     && Array.isArray(save.entries) && Array.isArray(save.land)
     && (save.closedThrough === null || /^\d{4}-\d\d-\d\d$/.test(save.closedThrough));
@@ -28,7 +30,7 @@ export function createStore(name, storage = localStorage) {
       }
       const save = JSON.parse(text);
       if (!looksRight(save)) throw new Error('This save is damaged or from a newer version.');
-      if (save.version < 5) {
+      if (save.version < NEWEST) {
         const newer = upgrade(save);
         write(newer);
         return newer;

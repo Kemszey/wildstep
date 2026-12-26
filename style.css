@@ -23,7 +23,8 @@ body {
   cursor: grabbing;
 }
 
-#recentre {
+#recentre,
+#backups {
   position: fixed;
   right: calc(20px + env(safe-area-inset-right));
   top: calc(20px + env(safe-area-inset-top));
@@ -40,11 +41,17 @@ body {
   touch-action: manipulation;
 }
 
-#recentre:hover {
+#backups {
+  top: calc(92px + env(safe-area-inset-top));
+}
+
+#recentre:hover,
+#backups:hover {
   background: #2b353e;
 }
 
-#recentre:focus-visible {
+#recentre:focus-visible,
+#backups:focus-visible {
   outline: 3px solid #ffd76a;
   outline-offset: 3px;
 }
@@ -104,7 +111,7 @@ input {
 }
 
 #save,
-#confirm button {
+dialog button {
   min-height: 60px;
   padding: 0 22px;
   border: 0;
@@ -117,12 +124,12 @@ input {
 
 #steps:focus-visible,
 #save:focus-visible,
-#confirm button:focus-visible {
+dialog button:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 3px;
 }
 
-#confirm {
+dialog {
   width: min(100% - 40px, 380px);
   box-sizing: border-box;
   border: 2px solid #fff;
@@ -131,10 +138,47 @@ input {
   color: #fff;
 }
 
-#confirm::backdrop {
+dialog::backdrop {
   background: rgb(0 0 0 / 60%);
 }
 
+#backup {
+  max-height: calc(100% - 40px);
+  overflow-y: auto;
+}
+
+#backup h2 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+
+#backup p {
+  margin: 0;
+  font-size: 18px;
+  white-space: pre-line;
+}
+
+#backup .last,
+#backup .status {
+  color: #ffd76a;
+}
+
+#backup .status:not(:empty) {
+  margin-top: 12px;
+}
+
+#backup .close {
+  width: 100%;
+  margin-top: 12px;
+}
+
+#backup button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#backup .menu,
+#backup .ask,
 #confirm form {
   display: grid;
   gap: 12px;
@@ -144,6 +188,7 @@ input {
   margin: 0;
 }
 
+dialog .quiet,
 #confirm button[value='no'] {
   border: 2px solid #fff;
   background: none;

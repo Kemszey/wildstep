@@ -11,7 +11,8 @@ import { createSpray } from './spray.js';
 import { createWeather } from './weather.js';
 import { seasonName, yearAt } from './seasons.js';
 import { setUpEntry } from './entry.js';
-import { setUpTestPanel } from './testpanel.js';
+import { PRETEND_DAY, setUpTestPanel } from './testpanel.js';
+import { setUpBackup } from './backuppanel.js';
 
 function stopWith(text, error) {
   console.error(error);
@@ -97,9 +98,14 @@ function setUpMap(panel) {
   return show;
 }
 
+// The panel sets the pretend date, so it comes before the first drawing.
+const panel = save && testing ? setUpTestPanel({ store, clock }) : null;
+// Also if the land cannot be read: that is when a backup is needed most.
+const backup = setUpBackup({
+  name: testing ? TEST_SAVE : REAL_SAVE, dayName: testing ? PRETEND_DAY : null, clock, test: testing, isBusy: () => Boolean(panel?.isPlaying()),
+});
+
 if (save) {
-  // The panel sets the pretend date, so it comes before the first drawing.
-  const panel = testing ? setUpTestPanel({ store, clock }) : null;
   let showLand = () => {};
   try {
     showLand = setUpMap(panel);
@@ -108,8 +114,12 @@ if (save) {
   }
 
   const entry = setUpEntry({ store, clock, onChange(latest) {
+    // Another window has opened a backup: this one has to start again with that land.
+    if (latest.seed !== save.seed) { location.reload(); return; }
     showLand(latest, panel?.isPlaying());
     panel?.show(latest);
   } });
   panel?.connect(entry.refresh);
+  const news = backup.news();
+  if (news) document.getElementById('status').textContent = news;
 }

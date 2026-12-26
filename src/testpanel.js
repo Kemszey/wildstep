@@ -7,7 +7,7 @@ import { prefersCalm } from './scene.js';
 import { NAMES, seasonName, yearAt } from './seasons.js';
 import { WALKERS, liveOneDay } from './walkers.js';
 
-const PRETEND_DAY = 'wildstep-test-day';
+export const PRETEND_DAY = 'wildstep-test-day';
 const PRETEND_TIME = 'wildstep-test-time';
 const WALKER = 'wildstep-test-walker';
 const WEATHER = 'wildstep-test-weather';
