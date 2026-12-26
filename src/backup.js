@@ -97,7 +97,7 @@ const daysFrom = (day, today) => Math.round((dateOf(today) - dateOf(day)) / DAY_
 
 // Whether it is time for a new backup. A land that has not changed since the last one needs none.
 export function isDue({ entries }, last, today) {
-  const fresh = entries.map(({ date }) => date).filter((date) => !last || date > last).sort();
+  const fresh = entries.filter(({ paused }) => !paused).map(({ date }) => date).filter((date) => !last || date > last).sort();
   return fresh.length > 0 && daysFrom(last ?? fresh[0], today) > BACKUP.remindAfter;
 }
 

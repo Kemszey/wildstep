@@ -24,7 +24,7 @@ body {
 }
 
 #recentre,
-#backups {
+#menu-open {
   position: fixed;
   right: calc(20px + env(safe-area-inset-right));
   top: calc(20px + env(safe-area-inset-top));
@@ -41,16 +41,14 @@ body {
   touch-action: manipulation;
 }
 
-#backups {
+#menu-open {
   top: calc(92px + env(safe-area-inset-top));
 }
 
 /* A new backup is due. */
-#backups.due::after {
+#menu-open.due::after,
+#menu .due::after {
   content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
   width: 12px;
   height: 12px;
   border: 3px solid #12171c;
@@ -58,13 +56,23 @@ body {
   background: #ffd76a;
 }
 
+#menu-open.due::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+#menu .due::after {
+  margin-left: auto;
+}
+
 #recentre:hover,
-#backups:hover {
+#menu-open:hover {
   background: #2b353e;
 }
 
 #recentre:focus-visible,
-#backups:focus-visible {
+#menu-open:focus-visible {
   outline: 3px solid #ffd76a;
   outline-offset: 3px;
 }
@@ -115,12 +123,12 @@ input {
   min-width: 0;
   height: 60px;
   box-sizing: border-box;
-  padding: 0 16px;
+  padding: 0 12px;
   border: 2px solid #fff;
   border-radius: 12px;
   background: #12171c;
   color: #fff;
-  font-size: 26px;
+  font-size: 24px;
 }
 
 #save,
@@ -135,6 +143,41 @@ dialog button {
   cursor: pointer;
 }
 
+#save {
+  padding: 0 16px;
+}
+
+/* Calmer than Save, which is the button for every day. */
+#pause {
+  min-height: 60px;
+  min-width: 78px;
+  padding: 0 8px;
+  border: 2px solid #fff;
+  border-radius: 12px;
+  background: #12171c;
+  color: #fff;
+  font-size: 18px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+#pause small {
+  display: block;
+  font-size: 14px;
+}
+
+#pause[aria-pressed="true"] {
+  border-color: #7fb2f0;
+  background: #2c5a94;
+}
+
+#pause[aria-disabled="true"] {
+  border-color: #59636c;
+  color: #98a2ab;
+  cursor: default;
+}
+
+#pause:focus-visible,
 #steps:focus-visible,
 #save:focus-visible,
 dialog button:focus-visible {
@@ -155,32 +198,94 @@ dialog::backdrop {
   background: rgb(0 0 0 / 60%);
 }
 
-#backup {
+.panel {
+  color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: #7d8790 transparent;
   max-height: calc(100% - 40px);
   overflow-y: auto;
 }
 
-#backup h2 {
+.panel h2 {
   margin: 0 0 8px;
+  outline: none;
   font-size: 24px;
 }
 
-#backup p {
+.panel h3 {
+  margin: 16px 0 2px;
+  color: #ffd76a;
+  font-size: 18px;
+}
+
+.panel p {
   margin: 0;
   font-size: 18px;
   white-space: pre-line;
 }
 
+#photo {
+  width: min(620px, calc(100% - 40px));
+  padding: 16px;
+}
+
+#photo .choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+#photo .choices button {
+  min-height: 52px;
+  padding: 0 8px;
+}
+
+#photo .choices [aria-pressed="true"] {
+  border-color: #ffd76a;
+  color: #ffd76a;
+}
+
+/* Keeps its size, so that the buttons below never jump. */
+#photo .frame {
+  display: grid;
+  place-items: center;
+  height: min(46vh, 420px);
+  margin: 12px 0;
+}
+
+#photo img {
+  max-width: 100%;
+  max-height: min(46vh, 420px);
+  box-sizing: border-box;
+  border: 1px solid #7d8790; /* the photo is as dark as the panel */
+  border-radius: 6px;
+}
+
+#photo img:not([src]) {
+  visibility: hidden;
+}
+
+#photo .send {
+  width: 100%;
+}
+
+#photo .send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#photo .status,
 #backup .last,
 #backup .status {
   color: #ffd76a;
 }
 
+#photo .status:not(:empty),
 #backup .status:not(:empty) {
   margin-top: 12px;
 }
 
-#backup .close {
+.panel .close {
   width: 100%;
   margin-top: 12px;
 }
@@ -188,6 +293,304 @@ dialog::backdrop {
 #backup button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+#menu .items {
+  display: grid;
+  gap: 12px;
+}
+
+#menu .items button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+}
+
+#menu .close {
+  border-color: transparent;
+  background: none;
+  color: #ffffff;
+}
+
+#welcome {
+  text-align: center;
+}
+
+#welcome img {
+  border-radius: 24px;
+}
+
+#welcome p {
+  margin-bottom: 10px;
+}
+
+#welcome button {
+  width: 100%;
+  margin-top: 12px;
+}
+
+#install {
+  width: min(460px, calc(100% - 40px));
+}
+
+#install .status:not(:empty) {
+  margin-top: 12px;
+  color: #ffd76a;
+}
+
+#install .now {
+  width: 100%;
+  margin-top: 16px;
+}
+
+#install .steps {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+  font-size: 18px;
+}
+
+#install li {
+  display: flex;
+  gap: 12px;
+  counter-increment: step;
+}
+
+#install li::before {
+  content: counter(step);
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #ffd76a;
+  color: #12171c;
+  font-weight: 700;
+  line-height: 32px;
+  text-align: center;
+}
+
+/* The pictures of buttons, in the line of the text. */
+#install li span {
+  display: inline-block;
+  padding: 1px 4px;
+  border-radius: 6px;
+  background: #2b353e;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+#install label {
+  display: block;
+  margin-top: 16px;
+  color: #c3ccd4;
+  font-size: 16px;
+}
+
+#install select {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 2px solid #7d8790;
+  border-radius: 12px;
+  background: #12171c;
+  color: #fff;
+  font: inherit;
+  font-size: 18px;
+}
+
+#install select:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+#help {
+  width: min(560px, calc(100% - 48px));
+}
+
+#help .close {
+  margin-top: 20px;
+}
+
+#journal {
+  width: min(460px, calc(100% - 40px));
+  padding: 16px;
+}
+
+#journal .km {
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+#journal .passed {
+  margin-top: 12px;
+}
+
+#journal .way {
+  height: 8px;
+  margin: 8px 0;
+  border-radius: 4px;
+  background: #2b353e;
+}
+
+#journal .way span {
+  display: block;
+  height: 100%;
+  min-width: 8px;
+  border-radius: 4px;
+  background: #ffd76a;
+}
+
+#journal .months {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 20px 0 6px;
+}
+
+#journal .months h3 {
+  margin: 0;
+}
+
+#journal .months button {
+  min-height: 48px;
+  width: 56px;
+  padding: 0;
+  font-size: 28px;
+  line-height: 1;
+}
+
+#journal button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+#journal .weekdays,
+#journal .days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+#journal .weekdays {
+  margin-bottom: 4px;
+  color: #c3ccd4;
+  font-size: 14px;
+  text-align: center;
+}
+
+#journal .days button {
+  min-height: 44px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+/* More steps are brighter: one colour, from dark to light. */
+#journal .level-0 {
+  background: none;
+  color: #c3ccd4;
+}
+
+#journal .level-1 {
+  background: #20382b;
+  color: #fff;
+}
+
+#journal .level-2 {
+  background: #285c3d;
+  color: #fff;
+}
+
+#journal .level-3 {
+  background: #337a4c;
+  color: #fff;
+}
+
+#journal .level-4 {
+  background: #67bb78;
+  color: #12171c;
+}
+
+#journal .level-5 {
+  background: #b4ebae;
+  color: #12171c;
+}
+
+/* Another colour and a pause sign, so that it never looks like a number of steps. */
+#journal .paused {
+  background: #2c5a94;
+  color: #fff;
+}
+
+#journal .days .paused::after {
+  content: '';
+  display: block;
+  width: 3px;
+  height: 9px;
+  margin: 1px auto 0;
+  border: solid #fff;
+  border-width: 0 3px;
+}
+
+#journal .days .today {
+  box-shadow: inset 0 0 0 2px #ffd76a;
+}
+
+#journal .days [aria-pressed="true"] {
+  outline: 3px solid #fff;
+  outline-offset: -1px;
+}
+
+#journal .key {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 8px 0;
+  color: #c3ccd4;
+  font-size: 14px;
+}
+
+#journal .key i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+
+#journal dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 12px;
+  margin: 20px 0 16px;
+}
+
+#journal dt {
+  color: #ffd76a;
+  font-size: 16px;
+}
+
+#journal dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+#journal small {
+  display: block;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+#journal .small {
+  color: #c3ccd4;
+  font-size: 15px;
 }
 
 #backup .menu,

@@ -10,6 +10,9 @@ export const STEPS = {
   most: 200000,            // above this, it must be a typing mistake
 };
 
+// Days on which nothing grows and nothing decays. A year counts from the first entry.
+export const PAUSE = { days: 30, year: 365 };
+
 export const GROWTH = {
   // How likely each kind is, compared with the others.
   chances: { trees: 3, settlement: 3, water: 2, hill: 2 },
@@ -513,3 +516,9 @@ export const HOUSES = {
 // Backups. The button gets a small dot when the last one is older than this many days, or when a land
 // of that age has none, but only if something was walked since.
 export const BACKUP = { remindAfter: 14 };
+
+// The journal. `shades`: a day gets one shade brighter at each of these shares of your average day.
+export const JOURNAL = { metresPerStep: 0.75, shades: [0.75, 1.1, 1.5] };
+
+// Photos. `longest` is in dots along the longer side, `margin` the dark edge around the whole land.
+export const PHOTO = { longest: 2560, margin: 0.06, quality: 0.92 };

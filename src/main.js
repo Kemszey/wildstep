@@ -13,6 +13,10 @@ import { seasonName, yearAt } from './seasons.js';
 import { setUpEntry } from './entry.js';
 import { PRETEND_DAY, setUpTestPanel } from './testpanel.js';
 import { setUpBackup } from './backuppanel.js';
+import { setUpMenu } from './menu.js';
+import { setUpJournal } from './journalpanel.js';
+import { setUpPhoto } from './photopanel.js';
+import { setUpWelcome } from './welcomepanel.js';
 
 function stopWith(text, error) {
   console.error(error);
@@ -34,7 +38,7 @@ try {
   stopWith('Wildstep could not read your saved progress. It has not been changed or deleted.', error);
 }
 
-// Draws the land and keeps it up to date. Returns a function that shows a save.
+// Draws the land and keeps it up to date. Returns functions to show a save and to take a picture.
 function setUpMap(panel) {
   const view = createScene(document.getElementById('map'));
   const land = createLand(view.scene, save.seed, save.nature);
@@ -95,20 +99,28 @@ function setUpMap(panel) {
     if (!prefersCalm()) land.live(seconds, view.isNight());
     return land.tick(now);
   });
-  return show;
+  const takePicture = (whole) => view.takePicture(whole, () => { weather.tick(0); spray.tick(view.camera); });
+  return { show, takePicture };
 }
 
 // The panel sets the pretend date, so it comes before the first drawing.
 const panel = save && testing ? setUpTestPanel({ store, clock }) : null;
 // Also if the land cannot be read: that is when a backup is needed most.
-const backup = setUpBackup({
-  name: testing ? TEST_SAVE : REAL_SAVE, dayName: testing ? PRETEND_DAY : null, clock, test: testing, isBusy: () => Boolean(panel?.isPlaying()),
-});
+const isBusy = () => Boolean(panel?.isPlaying());
+const backup = setUpBackup({ name: testing ? TEST_SAVE : REAL_SAVE, dayName: testing ? PRETEND_DAY : null, clock, test: testing, isBusy });
+setUpMenu({ isBusy });
+const welcome = setUpWelcome({ hasLand: () => Boolean(save && store.read().entries.length) });
+// Without a land that can be read there is nothing to put in the journal.
+if (save) setUpJournal({ store, clock });
+else document.querySelector('[data-opens="journal"]').hidden = true;
 
 if (save) {
   let showLand = () => {};
   try {
-    showLand = setUpMap(panel);
+    const map = setUpMap(panel);
+    showLand = map.show;
+    setUpPhoto({ clock, takePicture: map.takePicture });
+    document.querySelector('[data-opens=photo]').hidden = false;
   } catch (error) {
     stopWith('Wildstep could not draw the land in this browser. Try updating it, or use another one.', error);
   }
@@ -123,4 +135,7 @@ if (save) {
   panel?.connect(entry.refresh);
   const news = backup.news();
   if (news) document.getElementById('status').textContent = news;
+  // Until the first steps. In test mode there are buttons for it instead.
+  if (!testing && !store.read().entries.length) welcome.greet();
+  panel?.onWelcome(welcome.greet);
 }

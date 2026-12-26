@@ -83,6 +83,13 @@ export function setUpTestPanel({ store, clock }) {
         <p class="strange" role="status"></p>
       </fieldset>
       <fieldset>
+        <legend>Show the welcome</legend>
+        <div class="buttons">
+          <button type="button" data-welcome="browser">Browser</button>
+          <button type="button" data-welcome="app">Installed app</button>
+        </div>
+      </fieldset>
+      <fieldset>
         <legend>Start over</legend>
         <select class="lean" aria-label="Kind of new land">
           <option value="">A new land of any kind</option>
@@ -289,6 +296,9 @@ export function setUpTestPanel({ store, clock }) {
 
   return {
     connect(refreshApp) { refresh = refreshApp; },
+    onWelcome(greet) {
+      for (const button of panel.querySelectorAll('[data-welcome]')) button.addEventListener('click', () => greet(button.dataset.welcome === 'app'));
+    },
     isPlaying: () => play !== null,
     aurora: () => (lights === 'on' ? true : null),
     season: () => (season === 'auto' ? null : NAMES.indexOf(season) + 0.6),

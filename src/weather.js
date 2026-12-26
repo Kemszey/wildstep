@@ -214,7 +214,10 @@ function createClouds(scene) {
   inside.renderOrder = 10;
   outside.renderOrder = 11;
   scene.add(inside, outside);
-  for (const mesh of [inside, outside]) mesh.frustumCulled = false;
+  for (const mesh of [inside, outside]) {
+    mesh.frustumCulled = false;
+    mesh.userData.weather = true;
+  }
   const lucks = Array.from({ length: WEATHER.cloudsMost }, (_, i) => [(i * 0.618) % 1, Math.random(), Math.random()]);
   const helper = new THREE.Object3D();
   const [pale, dark] = [new THREE.Color(0xffffff), new THREE.Color(0xa9b2be)];
@@ -301,6 +304,8 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
   for (let i = 0; i < light.count; i++) light.setXYZ(i, light.getX(i) * 0.7, light.getX(i) * 0.8, light.getX(i));
   bolt.visible = strike.visible = false;
   scene.add(rain.mesh, splashes.mesh, flakes.mesh, veils.mesh, ...leaves.map(({ mesh }) => mesh), bolt, strike);
+  // A photo of the whole land is framed without these.
+  for (const { mesh } of [rain, splashes, flakes, veils, ...leaves]) mesh.userData.weather = true;
 
   let places = [];   // [x, height, z] of every tile
   let radius = 6;

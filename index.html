@@ -26,6 +26,12 @@
       manifest.href = 'manifest.json';
       document.head.append(manifest);
     }
+    // Chrome and Edge say, sometimes very early, that they can install the app when we ask.
+    window.addEventListener('beforeinstallprompt', (event) => {
+      event.preventDefault();
+      window.installOffer = event;
+      window.dispatchEvent(new Event('installoffer'));
+    });
   </script>
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
@@ -43,10 +49,10 @@
     </svg>
   </button>
 
-  <button id="backups" type="button" aria-label="Backup" title="Backup">
+  <button id="menu-open" type="button" aria-label="Menu" title="Menu" aria-haspopup="dialog">
     <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor"
-         stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M12 3v11M7.5 9.5 12 14l4.5-4.5M4 16v3.5h16V16"/>
+         stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <path d="M4 7h16M4 12h16M4 17h16"/>
     </svg>
   </button>
 
@@ -56,6 +62,7 @@
     <div class="row">
       <input id="steps" type="text" inputmode="numeric" maxlength="12" enterkeyhint="done">
       <button id="save" type="submit">Save</button>
+      <button id="pause" type="button" aria-pressed="false"><b>Pause</b><small></small></button>
     </div>
   </form>
 
@@ -67,8 +74,143 @@
     </form>
   </dialog>
 
-  <dialog id="backup" aria-labelledby="backup-title">
-    <h2 id="backup-title">Backup</h2>
+  <dialog id="menu" class="panel" aria-labelledby="menu-title">
+    <h2 id="menu-title" tabindex="-1" autofocus>Wildstep</h2>
+    <div class="items">
+      <button class="quiet" type="button" data-opens="journal">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V8M15.5 3.5V8"/>
+        </svg>
+        Journal
+      </button>
+      <button class="quiet" type="button" data-opens="photo" hidden>
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3.5 8h4l1.7-2.8h5.6L16.5 8h4v11h-17z"/>
+          <circle cx="12" cy="13" r="3.3"/>
+        </svg>
+        Photo
+      </button>
+      <button class="quiet" type="button" data-opens="backup">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v11M7.5 9.5 12 14l4.5-4.5M4 16v3.5h16V16"/>
+        </svg>
+        Backup
+      </button>
+      <button class="quiet" type="button" data-opens="help">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8M12 16.8v.1"/>
+        </svg>
+        How it works
+      </button>
+      <button class="quiet" type="button" data-opens="install" hidden>
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="4" width="16" height="16" rx="3.5"/>
+          <path d="M12 8.5v7M8.5 12h7"/>
+        </svg>
+        Install the app
+      </button>
+    </div>
+    <button class="close" type="button">Close</button>
+  </dialog>
+
+  <dialog id="welcome" class="panel" data-stays aria-labelledby="welcome-title">
+    <img src="icons/icon-192.png" width="112" height="112" alt="">
+    <h2 id="welcome-title" tabindex="-1" autofocus>Welcome to Wildstep</h2>
+    <p>Walk, type in your steps once a day, and watch your land grow.</p>
+    <p>No two lands are alike, and nobody knows what yours will become.</p>
+    <p>If you stop, nature takes over. When you walk again, it comes back to life.</p>
+    <button class="next" type="button">Next</button>
+    <button class="have quiet" type="button">I have a backup</button>
+  </dialog>
+
+  <dialog id="install" class="panel" data-stays aria-labelledby="install-title">
+    <h2 id="install-title" tabindex="-1" autofocus>Install the app</h2>
+    <p class="advice"></p>
+    <p class="status" role="status"></p>
+    <button class="now" type="button" hidden>Install</button>
+    <ol class="steps"></ol>
+    <label>Show the steps for
+      <select>
+        <option value="iphone">iPhone or iPad</option>
+        <option value="android">Android</option>
+        <option value="windows">Windows</option>
+        <option value="mac">Mac</option>
+      </select>
+    </label>
+    <button class="close quiet" type="button">Close</button>
+  </dialog>
+
+  <dialog id="journal" class="panel" aria-labelledby="journal-title">
+    <h2 id="journal-title" tabindex="-1" autofocus>Journal</h2>
+    <p class="empty">Your journal begins with your first steps.</p>
+    <div class="full" hidden>
+      <p class="km"></p>
+      <p class="since"></p>
+      <p class="passed"></p>
+      <div class="way" aria-hidden="true"><span></span></div>
+      <p class="next"></p>
+
+      <div class="months">
+        <button class="earlier quiet" type="button" aria-label="Earlier month">&#8249;</button>
+        <h3 class="month" aria-live="polite"></h3>
+        <button class="later quiet" type="button" aria-label="Later month">&#8250;</button>
+      </div>
+      <div class="weekdays" aria-hidden="true"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+      <div class="days"></div>
+      <div class="key" aria-hidden="true">Fewer steps <i class="level-1"></i><i class="level-2"></i><i class="level-3"></i><i class="level-4"></i><i class="level-5"></i> More <i class="paused"></i> Paused</div>
+      <p class="chosen" role="status"></p>
+
+      <dl>
+        <div><dt>Best day</dt><dd><span class="best"></span><small class="best-day"></small></dd></div>
+        <div><dt>Longest streak</dt><dd class="streak"></dd></div>
+        <div><dt>Weekly average</dt><dd class="weekly"></dd></div>
+        <div><dt>Days walked</dt><dd class="walked"></dd></div>
+      </dl>
+      <p class="small">One step counts as 75 cm. Distances between cities are in a straight line.</p>
+    </div>
+    <button class="close" type="button">Close</button>
+  </dialog>
+
+  <dialog id="photo" class="panel" aria-labelledby="photo-title">
+    <h2 id="photo-title" tabindex="-1" autofocus>Photo</h2>
+    <div class="choices">
+      <button class="quiet" type="button" data-whole="false" aria-pressed="true">This view</button>
+      <button class="quiet" type="button" data-whole="true" aria-pressed="false">Whole land</button>
+    </div>
+    <div class="frame"><img alt=""></div>
+    <button class="send" type="button" disabled>Save the photo</button>
+    <p class="status" role="status"></p>
+    <button class="close quiet" type="button">Close</button>
+  </dialog>
+
+  <dialog id="help" class="panel" aria-labelledby="help-title">
+    <h2 id="help-title" tabindex="-1" autofocus>How it works</h2>
+    <h3>Every day</h3>
+    <p>Walk, type in your steps, and your land grows. If you cannot walk, press Pause.</p>
+    <p>You can change your mind until midnight: the last button you pressed counts. Then the day is locked.</p>
+    <h3>More steps, more land</h3>
+    <p>A day is compared with what is usual for you, not with anyone else. A bigger day than usual brings something bigger. On a day with very few steps, nothing grows.</p>
+    <h3>Pause</h3>
+    <p>On a paused day nothing grows, but nothing is lost either. Press it again on each day you need it. You have 30 pause days a year, counted from your first day.</p>
+    <h3>If you stop</h3>
+    <p>After a missed day the lights grow dim. After a week come weeds, and after two weeks ruins. The newest places go first.</p>
+    <h3>When you come back</h3>
+    <p>Every day you walk repairs your land one step, and something new still grows. After four weeks away, the ruins make room for a new beginning. The ground itself never disappears.</p>
+    <h3>Look around</h3>
+    <p>Drag to move, and pinch or scroll to zoom. The button with the small target brings you back to the middle.</p>
+    <h3>Your land is only on this device</h3>
+    <p>Nobody else can see it or your steps. If you delete the app, the land is gone too, so save a backup now and then.</p>
+    <button class="close" type="button">Close</button>
+  </dialog>
+
+  <dialog id="backup" class="panel" aria-labelledby="backup-title">
+    <h2 id="backup-title" tabindex="-1" autofocus>Backup</h2>
     <div class="menu">
       <p>A backup is a file with your whole land and all your steps. Keep it somewhere safe, or open it on another device.</p>
       <p class="last"></p>

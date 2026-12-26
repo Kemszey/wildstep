@@ -4,14 +4,15 @@
 // A save looks like this:
 //   version, seed
 //   nature         the character of the land, see nature.js
-//   entries        every day's steps, and what that day grew (or null)
+//   entries        every day's steps, and what that day grew (or null). A day can be `paused`.
+//                  Until it is locked it also remembers what it grew before (`held`)
 //   land           what has grown, up to the last finished day, oldest first
 //   cleared        tiles of older land that was lost; bare, and free to grow on again
 //   closedThrough  the last finished day; those days never change again
 //   missed         days in a row without an entry that counts
 //
 // Days are written as text, such as '2026-12-24'.
-import { DECAY, GROWTH, STEPS } from './settings.js';
+import { DECAY, GROWTH, PAUSE, STEPS } from './settings.js';
 import { groundKeys, landUnder, placeGrowth, randomAt } from './world.js';
 import { anomaliesOn, placeAnomaly } from './anomalies.js';
 import { chancesIn, natureOf, natureOn } from './nature.js';
@@ -30,7 +31,7 @@ export function addDays(day, count) {
 }
 
 export function newSave(seed, nature = natureOf(seed)) {
-  return { version: 5, seed, nature, closedThrough: null, missed: 0, entries: [], land: [], cleared: [] };
+  return { version: 6, seed, nature, closedThrough: null, missed: 0, entries: [], land: [], cleared: [] };
 }
 
 // Reads what was typed: "6200", "6 200", "6,200" and "6.200" all mean 6200.
@@ -54,6 +55,13 @@ export function isUnusuallyHigh(save, day, steps) {
   if (steps > STEPS.highAlways) return true;
   return countingBefore(save, day).length >= STEPS.highNeedsEntries
     && steps > usualSteps(save, day) * STEPS.highShare;
+}
+
+// What an open day grew, also if it was paused or changed to too few steps since. So the same
+// thing comes back in the same place.
+function heldOn(save, day) {
+  const entry = save.entries.find((e) => e.date === day);
+  return entry?.growth ?? entry?.held ?? null;
 }
 
 // The kind depends only on the seed and the day, never on the steps.
@@ -82,7 +90,7 @@ function growthFor(save, day, steps) {
   const usual = usualSteps(save, day);
   if (!first && steps < usual * STEPS.smallShare) return null;
 
-  const already = save.entries.find((e) => e.date === day)?.growth;
+  const already = heldOn(save, day);
   const size = Math.min(GROWTH.largest, Math.max(first ? 1 : GROWTH.smallest, steps / usual));
   // An empty land begins with a campfire.
   const { land, cleared } = startingPoint(save);
@@ -122,6 +130,7 @@ export function upgrade(save) {
     const farthest = tiles.reduce((most, [x, z]) => Math.max(most, Math.hypot(x, z)), 0);
     result = { ...result, version: 5, nature: nature && { ...nature, river: planRiver(seed, farthest), rift: null, sea: null } }; // only new lands can have a rift or a sea
   }
+  if (result.version === 5) result = { ...result, version: 6 }; // from here on a day can be paused
   return result;
 }
 
@@ -153,6 +162,8 @@ function afterWalking(save, entry) {
   return { land: [...repaired, { ...finished(entry.growth), date: entry.date, neglect: 0 }], cleared };
 }
 
+const closedEntry = ({ held, typed, ...entry }) => entry;
+
 function closeDay(save, day) {
   const entry = save.entries.find((e) => e.date === day);
   if (entry?.growth) {
@@ -161,8 +172,10 @@ function closeDay(save, day) {
     const entries = save.entries.map((e) => (e === entry ? { ...e, growth: { kind, size } } : e));
     return { ...save, entries, closedThrough: day, missed: 0, ...afterWalking(save, entry) };
   }
+  const entries = entry ? save.entries.map((e) => (e === entry ? closedEntry(e) : e)) : save.entries;
+  if (entry?.paused) return { ...save, entries, closedThrough: day }; // nothing gained, nothing lost
   const land = save.land.map((thing) => ({ ...thing, neglect: thing.neglect + 1 }));
-  return { ...save, closedThrough: day, missed: save.missed + 1, land };
+  return { ...save, entries, closedThrough: day, missed: save.missed + 1, land };
 }
 
 // Finishes every day before today. Today itself stays open.
@@ -176,17 +189,47 @@ export function advanceTo(save, today) {
 
 export const isLocked = (save, day) => save.closedThrough !== null && day <= save.closedThrough;
 
+// Replaces what was entered for today. The last button pressed before midnight is what counts.
+function withEntry(save, today, entry) {
+  const held = entry.growth ? null : heldOn(save, today);
+  return {
+    ...save,
+    closedThrough: save.closedThrough ?? addDays(today, -1),
+    entries: [...save.entries.filter((e) => e.date !== today), { ...entry, ...(held && { held }) }],
+  };
+}
+
 // Types in, or changes, today's steps.
 export function enterSteps(save, today, steps) {
   if (isLocked(save, today)) throw new Error('This day is locked.');
   if (!Number.isInteger(steps) || steps < 0 || steps > STEPS.most) throw new Error('Not a possible number of steps.');
   const current = advanceTo(save, today);
-  const entry = { date: today, steps, growth: growthFor(current, today, steps) };
+  return withEntry(current, today, { date: today, steps, growth: growthFor(current, today, steps) });
+}
+
+// The pause days: how many are left, today's included if it is paused, and when there are new ones.
+export function pausesOn(save, today) {
+  const first = save.entries.map(({ date }) => date).sort()[0] ?? today;
+  const years = Math.max(0, Math.floor((dayNumber(today) - dayNumber(first)) / PAUSE.year));
+  const [from, renews] = [years, years + 1].map((n) => addDays(first, n * PAUSE.year));
+  const paused = save.entries.filter((e) => e.paused && e.date >= from && e.date < renews);
+  const isPaused = paused.some(({ date }) => date === today);
   return {
-    ...current,
-    closedThrough: current.closedThrough ?? addDays(today, -1),
-    entries: [...current.entries.filter((e) => e.date !== today), entry],
+    isPaused,
+    left: Math.max(0, PAUSE.days - paused.length),
+    renews,
+    begun: countingBefore(save, today).length > 0, // before that there is nothing to pause
   };
+}
+
+// Pauses today. `typed` is the number in the step field, kept in case the pause was a mistake.
+export function pauseToday(save, today, typed = null) {
+  if (isLocked(save, today)) throw new Error('This day is locked.');
+  const current = advanceTo(save, today);
+  const { isPaused, left, begun } = pausesOn(current, today);
+  if (isPaused) return current;
+  if (!begun || left === 0) throw new Error('There is no pause day to use.');
+  return withEntry(current, today, { date: today, steps: 0, growth: null, paused: true, ...(typed && { typed }) });
 }
 
 // The save as it stands today, including today's entry if there is one.

@@ -1,7 +1,7 @@
 // Camera, light, and moving around the map.
 import * as THREE from 'three';
 import { MapControls } from '../lib/MapControls.js';
-import { AURORA, COLOURS, PACE, SEASONS, SHOW, VIEW } from './settings.js';
+import { AURORA, COLOURS, PACE, PHOTO, SEASONS, SHOW, VIEW } from './settings.js';
 import { LIFE } from './materials.js';
 import { daylight, sunAt } from './sun.js';
 import { homeLife } from './habits.js';
@@ -72,7 +72,9 @@ export function createScene(canvas) {
   // Fits the limits, the shadows and the recentre button to the size of the land.
   let homeZoom = 1;
   let wholeLand = 1;
+  let landRadius = 6;
   function fitTo(radius) {
+    landRadius = radius;
     wholeLand = Math.min(1, 6.5 / radius);
     homeZoom = Math.max(VIEW.furthestHome, wholeLand);
     controls.minZoom = wholeLand * VIEW.minZoom;
@@ -234,5 +236,73 @@ export function createScene(canvas) {
     });
   }
 
-  return { scene, camera, controls, renderer, recentre, lookAt, showWhole, startAtHome, fitTo, setTime, setMood, refreshMood: applyMood, isNight, start };
+  // Where there is something to see, as shares of the picture: everything that is not the dark frame.
+  function edgesOfLand(size) {
+    const paper = document.createElement('canvas');
+    paper.width = paper.height = size;
+    const pen = paper.getContext('2d', { willReadFrequently: true });
+    pen.drawImage(canvas, 0, 0, size, size);
+    const { data } = pen.getImageData(0, 0, size, size);
+    const [columns, rows] = [new Uint16Array(size), new Uint16Array(size)];
+    const frame = [16, 8, 0].map((shift) => (COLOURS.frame >> shift) & 255);
+    for (let i = 0; i < size * size; i++) {
+      if (frame.reduce((sum, part, n) => sum + Math.abs(data[i * 4 + n] - part), 0) < 24) continue;
+      columns[i % size] += 1;
+      rows[Math.floor(i / size)] += 1;
+    }
+    // One or two dots are only a leaf or a drop.
+    const ends = (counts) => [counts.findIndex((n) => n > 2), counts.findLastIndex((n) => n > 2) + 1].map((at) => at / size);
+    return { across: ends(columns), down: ends(rows) };
+  }
+
+  // Draws one large picture and puts everything back at once, so nothing of it is seen on the
+  // screen. `refresh` fits rain and spray to the view. Gives the picture as a file.
+  function takePicture(whole, refresh) {
+    const { left, right, top, bottom, zoom } = camera;
+    const [position, target] = [camera.position.clone(), controls.target.clone()];
+    const ratio = renderer.getPixelRatio();
+    const paper = document.createElement('canvas');
+    const draw = (width, height, sharpness, bare = false) => {
+      camera.updateProjectionMatrix();
+      renderer.setDrawingBufferSize(width, height, sharpness);
+      refresh(); // this also shows the weather again
+      if (bare) for (const thing of scene.children) if (thing.userData.weather) thing.visible = false;
+      renderer.render(scene, camera);
+    };
+    try {
+      let [width, height] = [window.innerWidth, window.innerHeight];
+      if (whole) {
+        // First a small one from far away, to see how far the land, its mountains and its sea reach.
+        controls.target.set(0, 0, 0);
+        camera.position.copy(CAMERA_OFFSET);
+        const far = landRadius * 1.15 + 9;
+        Object.assign(camera, { left: -far, right: far, top: far, bottom: -far, zoom: 1 });
+        draw(400, 400, 1, true);
+        const { across, down } = edgesOfLand(400);
+        const edge = PHOTO.margin * far * 2 * Math.max(across[1] - across[0], down[1] - down[0]);
+        Object.assign(camera, {
+          left: -far + across[0] * 2 * far - edge, right: -far + across[1] * 2 * far + edge,
+          top: far - down[0] * 2 * far + edge, bottom: far - down[1] * 2 * far - edge,
+        });
+        [width, height] = [camera.right - camera.left, camera.top - camera.bottom].map((side) => side * 20);
+      }
+      const larger = PHOTO.longest / Math.max(width, height);
+      [width, height] = [width, height].map((side) => Math.round(side * larger));
+      draw(width / 2, height / 2, 2);
+      paper.width = canvas.width;
+      paper.height = canvas.height;
+      paper.getContext('2d').drawImage(canvas, 0, 0);
+    } finally {
+      Object.assign(camera, { left, right, top, bottom, zoom });
+      camera.position.copy(position);
+      controls.target.copy(target);
+      draw(window.innerWidth, window.innerHeight, ratio);
+    }
+    // Not `toBlob`: it waits for quiet moments, and while the land moves that took seconds.
+    const [kind, code] = paper.toDataURL('image/jpeg', PHOTO.quality).split(',');
+    if (!kind.includes('image/jpeg') || !code) throw new Error('No picture came out.');
+    return new Blob([Uint8Array.from(atob(code), (letter) => letter.charCodeAt(0))], { type: 'image/jpeg' });
+  }
+
+  return { takePicture, scene, camera, controls, renderer, recentre, lookAt, showWhole, startAtHome, fitTo, setTime, setMood, refreshMood: applyMood, isNight, start };
 }

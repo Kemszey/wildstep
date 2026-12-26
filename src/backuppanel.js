@@ -1,21 +1,8 @@
 // The button and the panel to save and open a backup. What is in the file: see backup.js.
 import { ago, createVault, inWords, isDue, pack, sumUp, unpack } from './backup.js';
+import { handOver } from './sharing.js';
 
 const NEWS = 'wildstep-news'; // what to say once the page has loaded again
-
-// Phones and tablets have a menu to send a file to another app or to the cloud. On a computer a
-// download is simpler. This asks what the device can do, not which brand it is.
-const canShare = (file) => matchMedia('(pointer: coarse)').matches && Boolean(navigator.canShare?.({ files: [file] }));
-
-function download(file) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(file);
-  link.download = file.name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-}
 
 // Asks the browser never to clear the land by itself when it runs out of room.
 const protect = () => navigator.storage?.persist?.().catch(() => {});
@@ -26,15 +13,15 @@ export function setUpBackup({ name, dayName, clock, test, isBusy }) {
   const find = (selector) => dialog.querySelector(selector);
   const picker = find('input[type="file"]');
   const [menu, ask, status] = [find('.menu'), find('.ask'), find('.status')];
-  const button = document.getElementById('backups');
+  const [menuButton, entry] = [document.getElementById('menu-open'), document.querySelector('[data-opens="backup"]')];
   let answer = null; // what "Replace" will do
 
-  // A small dot on the button when a new backup is due. Nothing pops up.
+  // A small dot on the menu button, and on Backup in the menu, when a new one is due. Nothing pops up.
   function remind(land) {
     const due = land !== null && isDue(land, vault.lastBackup(land.seed), clock.today());
-    button.classList.toggle('due', due);
-    button.title = due ? 'Backup: time for a new one' : 'Backup';
-    button.setAttribute('aria-label', button.title);
+    for (const button of [menuButton, entry]) button.classList.toggle('due', due);
+    menuButton.title = due ? 'Menu: time for a new backup' : 'Menu';
+    menuButton.setAttribute('aria-label', menuButton.title);
     return due;
   }
 
@@ -59,21 +46,12 @@ export function setUpBackup({ name, dayName, clock, test, isBusy }) {
   async function save() {
     const [land, made] = [vault.land(), clock.today()];
     const file = new File([pack(land, { made, test })], `Wildstep ${test ? 'test ' : ''}${made}.txt`, { type: 'text/plain' });
-    let text = `Saved as "${file.name}". You will find it where your browser keeps downloads.`;
-    if (canShare(file)) {
-      try {
-        // Nothing may wait before this, or the phone refuses.
-        await navigator.share({ files: [file] });
-        text = 'Done. Check that the file is where you wanted it.';
-      } catch (error) {
-        if (error.name === 'AbortError') return show('No backup was made.');
-        console.error(error);
-        download(file);
-      }
-    } else download(file);
+    const how = await handOver(file);
+    if (how === 'cancelled') return show('No backup was made.');
     vault.noteBackup(made);
     protect();
-    return show(text);
+    return show(how === 'shared' ? 'Done. Check that the file is where you wanted it.'
+      : `Saved as "${file.name}". You will find it where your browser keeps downloads.`);
   }
 
   function askFirst(lines, yes, run) {
@@ -109,11 +87,7 @@ export function setUpBackup({ name, dayName, clock, test, isBusy }) {
     }
   }
 
-  button.addEventListener('click', () => {
-    if (isBusy()) return;
-    show();
-    dialog.showModal();
-  });
+  dialog.addEventListener('opening', () => show());
   find('.save').addEventListener('click', () => save().catch((error) => {
     console.error(error);
     show('The backup could not be made. Your land has not changed.');
@@ -138,7 +112,6 @@ export function setUpBackup({ name, dayName, clock, test, isBusy }) {
     }
   });
   find('.no').addEventListener('click', () => show('Nothing has changed.'));
-  find('.close').addEventListener('click', () => dialog.close());
 
   // On a computer the file can be dropped anywhere on the window.
   const brings = (event) => event.dataTransfer?.types.includes('Files');

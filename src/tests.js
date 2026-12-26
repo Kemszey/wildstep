@@ -1,10 +1,12 @@
 // Checks the rules. Open tests.html to run these. They never touch any save.
 import {
-  addAnomaly, addDays, advanceTo, clearedToday, enterSteps, isLost, isLocked, isUnusuallyHigh, landToday, newSave, parseSteps, usualSteps,
+  addAnomaly, addDays, advanceTo, clearedToday, enterSteps, isLost, isLocked, isUnusuallyHigh, landToday, newSave, parseSteps, pausesOn, pauseToday, usualSteps,
 } from './rules.js';
 import { createStore } from './save.js';
+import { monthOf, PLACES, placesAround, shiftMonth, sumUpJournal } from './journal.js';
 import { createVault, isDue, pack, sumUp, unpack } from './backup.js';
 import { realDay } from './clock.js';
+import { adviceFor, DEVICES, GUIDES, lookAt } from './install.js';
 import { findLakes, createWorld, tileKey } from './world.js';
 import { chancesIn, natureOf } from './nature.js';
 import { createLandscape } from './landscape.js';
@@ -308,7 +310,7 @@ test('A backup brings back exactly the same land, in every kind of land', () => 
 test('Backups of older versions can still be opened', () => {
   const { nature, ...old } = { ...walk(Array(20).fill(6000), newSave(77, null)), version: 3 };
   const { save } = unpack(pack(old, { made: day(19), test: false }), { today: day(19), test: false });
-  same([save.version, save.land, save.entries], [5, old.land, old.entries]);
+  same([save.version, save.land, save.entries], [6, old.land, old.entries]);
 });
 
 test('Damaged, strange, newer and test files are refused, with a reason', () => {
@@ -320,7 +322,7 @@ test('Damaged, strange, newer and test files are refused, with a reason', () => 
   refused(open(text.replace('6000', '6001')), 'damaged');
   refused(open(pack({ ...save, seed: 'x' }, { made: day(2), test: false })), 'damaged');
   refused(open(pack({ ...save, land: [{}] }, { made: day(2), test: false })), 'damaged');
-  refused(open(pack({ ...save, version: 6 }, { made: day(2), test: false })), 'newer version');
+  refused(open(pack({ ...save, version: 7 }, { made: day(2), test: false })), 'newer version');
   refused(open(text.replace('"format":1', '"format":2')), 'newer version');
   refused(open(pack(save, { made: day(2), test: true })), 'test mode');
   same(open(text, true)().save, save, 'a real one opens in test mode');
@@ -356,6 +358,95 @@ test('A new backup is due after two weeks, but only if there is something new', 
   same(isDue(save, day(9), day(200)), false, 'nothing new since');
   same(isDue(newSave(1), null, day(200)), false, 'an empty land');
   same(isDue(save, day(40), day(12)), false, 'a clock that was wrong');
+});
+
+test('The journal adds up steps, distance, best day, streaks and weeks', () => {
+  same(sumUpJournal(newSave(1), day(0)), null, 'nothing yet');
+  let save = walk([4000, 6000, 8000]);
+  same(sumUpJournal(save, day(2)).weekly, null, 'too early for a week');
+  save = walk([5000, 5000, 5000, 5000], save, 5); // days 3 and 4 are missed
+  save = enterSteps(save, day(9), 100); // too few to count, but they were walked
+  const sums = sumUpJournal(save, day(9));
+  same([sums.first, sums.steps, sums.walked, sums.longest, sums.best.date], [day(0), 38100, 7, 4, day(2)]);
+  same([sums.km, sums.weekly], [28.575, 26670]);
+  same(sumUpJournal(save, day(10)).weekly, 26670, 'today does not count before its steps are in');
+});
+
+// Pauses these days, one after another.
+const pauseDays = (save, from, count) => Array.from({ length: count }).reduce((s, _, i) => pauseToday(s, day(from + i)), save);
+
+test('On a paused day nothing grows and nothing decays', () => {
+  const save = walk(Array(25).fill(6000));
+  const rested = pauseDays(save, 25, 30);
+  same(landToday(rested, day(55)), landToday(save, day(25)), 'healthy after 30 days');
+  same(stages(rested, 56).some((stage) => stage === 'dim'), true, 'decay goes on after a missed day');
+  // A neglected land stays as it is.
+  const weeds = stages(save, 33);
+  same(weeds.includes('weeds'), true);
+  same(stages(pauseDays(save, 33, 10), 43), weeds, 'neglected');
+  // What grows afterwards grows as usual.
+  same(landToday(enterSteps(rested, day(55), 6000), day(55)).length, 26);
+  same(usualSteps(rested, day(55)), 6000, 'the usual does not change');
+});
+
+test('The last button pressed before midnight counts', () => {
+  const walked = walk([5000, 6000, 7000, 8000]);
+  const paused = pauseToday(walked, day(3), 8000);
+  same([landToday(paused, day(3)).length, paused.entries.at(-1).steps], [3, 0], 'steps, then pause');
+  same(pausesOn(paused, day(3)), { isPaused: true, left: 29, renews: day(365), begun: true });
+  const again = enterSteps(paused, day(3), 8000);
+  same(landToday(again, day(4)), landToday(walked, day(4)), 'pause, then steps: the same thing in the same place');
+  same(pausesOn(again, day(3)).left, 30, 'the pause day is back');
+  same(landToday(enterSteps(enterSteps(paused, day(3), 100), day(3), 8000), day(4)), landToday(walked, day(4)), 'too few steps in between');
+  same(landToday(enterSteps(paused, day(3), 100), day(5)).some(({ stage }) => stage === 'dim'), true, 'too few steps end the pause');
+  // Once it is locked only what is needed stays.
+  same(advanceTo(paused, day(4)).entries.at(-1), { date: day(3), steps: 0, growth: null, paused: true });
+  fails(() => pauseToday(advanceTo(paused, day(4)), day(3)), 'a locked day');
+});
+
+test('There are 30 pause days a year, counted from the first day', () => {
+  fails(() => pauseToday(newSave(1), day(0)), 'a pause before the first steps');
+  fails(() => pauseToday(walk([5000]), day(0)), 'a pause on the first day');
+  const spent = pauseDays(walk([5000]), 1, 30);
+  same(pausesOn(spent, day(31)), { isPaused: false, left: 0, renews: day(365), begun: true });
+  fails(() => pauseToday(spent, day(31)), 'a 31st pause day');
+  same(pauseToday(spent, day(30)).entries.length, 31, 'pressing it twice uses one day');
+  same([pausesOn(spent, day(364)).left, pausesOn(spent, day(365)).left], [0, 30], 'new ones after a year');
+  same(pausesOn(pauseToday(spent, day(365)), day(365)).left, 29);
+});
+
+test('A pause does not break a streak or lower the weekly average', () => {
+  let save = pauseDays(walk([7000, 7000, 7000, 7000]), 4, 3);
+  save = walk([7000, 7000, 7000], save, 7);
+  const sums = sumUpJournal(save, day(9));
+  same([sums.longest, sums.weekly, sums.steps, sums.walked], [7, 49000, 49000, 7]);
+  same(sumUpJournal(walk([7000], pauseDays(walk([7000]), 2, 1), 3), day(3)).longest, 1, 'a missed day before it still breaks one');
+  const { days } = monthOf(save, '2027-01', day(12));
+  same(days.slice(3, 11).map(({ paused, missed, level }) => [paused, missed, level]),
+    [[false, false, 3], ...Array(3).fill([true, false, 0]), ...Array(3).fill([false, false, 3]), [false, true, 0]].map(([p, m, l]) => [p, m, l === 3 ? days[0].level : l]));
+  same(isDue(pauseDays(walk([5000]), 1, 20), day(0), day(20)), false, 'pauses alone need no backup');
+});
+
+test('The calendar starts on Monday and shades every day', () => {
+  const save = [['2026-12-24', 6000], ['2026-12-25', 12000], ['2026-12-27', 100]].reduce((land, [date, steps]) => enterSteps(land, date, steps), newSave(1));
+  const { blanks, days } = monthOf(save, '2026-12', '2026-12-28');
+  same([blanks, days.length], [1, 31], 'December 2026 starts on a Tuesday');
+  same(days.slice(22).map(({ level }) => level), [0, 2, 4, 0, 1, 0, 0, 0, 0]);
+  same(days.filter(({ missed }) => missed).map(({ date }) => date), ['2026-12-26']);
+  same([monthOf(save, '2027-02', '2027-03-01').blanks, monthOf(save, '2028-02', '2028-03-01').days.length], [0, 29]);
+  same([shiftMonth('2026-12', 1), shiftMonth('2026-01', -1)], ['2027-01', '2025-12']);
+});
+
+test('Distances are compared with real places, from near to far', () => {
+  const kmTo = (town) => PLACES.find(({ text }) => text.endsWith('to ' + town)).km;
+  // Known distances in a straight line, give or take.
+  for (const [town, km, give] of [['Stockholm', 135, 10], ['Oslo', 340, 20], ['Berlin', 695, 20], ['London', 1300, 40], ['Sydney', 15600, 200]]) {
+    same(Math.abs(kmTo(town) - km) < give, true, town + ': ' + kmTo(town));
+  }
+  same(placesAround(0.1).passed, null);
+  same(placesAround(1).passed.text, 'the height of the Eiffel Tower');
+  same(placesAround(500000).next, null);
+  PLACES.slice(1).forEach((place, i) => same(place.km > PLACES[i].km, true, place.text));
 });
 
 test('A full browser store changes nothing', () => {
@@ -1296,7 +1387,7 @@ test('A save from step 2 is upgraded without losing anything', () => {
   const storage = pretendStorage({ a: JSON.stringify(old) });
   const sorted = (things) => things.map((t) => Object.entries(t).sort(([a], [b]) => a.localeCompare(b)));
   same(sorted(landToday(createStore('a', storage).read(), day(3))), sorted(landToday(now, day(3))));
-  same(JSON.parse(storage.items.a).version, 5);
+  same(JSON.parse(storage.items.a).version, 6);
 });
 
 // A land from before characters existed, as it was saved then.
@@ -1309,7 +1400,7 @@ test('A land from before characters stays exactly as it is, and follows one from
   const old = beforeCharacters(120);
   const storage = pretendStorage({ a: JSON.stringify(old) });
   let save = createStore('a', storage).read();
-  same([save.version, save.nature.main, save.nature.since], [5, natureOf(77).main, day(120)]);
+  same([save.version, save.nature.main, save.nature.since], [6, natureOf(77).main, day(120)]);
   same([save.land, save.entries], [old.land, old.entries], 'nothing lost');
   const things = landToday(old, day(119));
   const looks = (l) => [l.roofs, l.props.map((p) => [p.key, p.colour, p.stage]), [...l.tiles.values()].map((t) => [t.x, t.z, t.kind, t.crop, t.own])];
@@ -1471,6 +1562,40 @@ test('Each sample walker lives a believable year, the same one every time', () =
   same([walked.active, walked.steady > 340, walked.gentle > 230 && walked.gentle < 300,
     walked.patchy > 120 && walked.patchy < 240], [365, true, true, true], JSON.stringify(walked));
   same(live('patchy', 60).save, live('patchy', 60).save, 'repeatable');
+});
+
+test('The install guide knows each device and browser', () => {
+  const safari = 'Version/26.0 Mobile/15E148 Safari/604.1';
+  const phone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
+  const kit = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0';
+  for (const [agent, touches, device, guide, fits] of [
+    [`${phone} ${safari}`, 5, 'iphone', 'iphone', true],
+    [`${phone} CriOS/143.0 Mobile/15E148 Safari/604.1`, 5, 'iphone', 'iphone', false],
+    [`${phone} Mobile/15E148 [FBAN/FBIOS]`, 5, 'iphone', 'iphone', false],
+    [`${mac} AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15`, 5, 'iphone', 'iphone', true], // an iPad
+    [`${mac} AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15`, 0, 'mac', 'mac', true],
+    [`${mac} ${kit} Safari/537.36`, 0, 'mac', 'chrome', true],
+    [`${mac} Gecko/20100101 Firefox/146.0`, 0, 'mac', 'mac', false],
+    [`Mozilla/5.0 (Linux; Android 10; K) ${kit} Mobile Safari/537.36`, 5, 'android', 'android', true],
+    [`Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36`, 5, 'android', 'android', false],
+    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${kit} Safari/537.36`, 0, 'windows', 'chrome', true],
+    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${kit} Safari/537.36 Edg/143.0.0.0`, 10, 'windows', 'edge', true],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0', 0, 'windows', 'edge', false],
+  ]) same(lookAt(agent, touches), { device, guide, fits }, agent);
+});
+
+test('The install guide warns where the app begins with a land of its own', () => {
+  const advice = (guide, device, hasLand, fits = true) => adviceFor({ device, here: { device, guide, fits }, hasLand, address: 'x.y' });
+  for (const device of ['iphone', 'mac']) {
+    same(/before you type/.test(advice(device, device, false)), true, `${device}, new`);
+    same(/backup/.test(advice(device, device, true)), true, `${device}, with a land`);
+  }
+  for (const [guide, device] of [['android', 'android'], ['edge', 'windows'], ['chrome', 'mac']]) {
+    same(/by itself/.test(advice(guide, device, true)), true, guide);
+    same(/First open x\.y in .*backup/.test(advice(guide, device, true, false)), true, `${guide}, other browser`);
+  }
+  for (const guide of Object.values(DEVICES)) same(GUIDES[guide].steps.length >= 3, true, guide);
 });
 
 const list = document.getElementById('results');
