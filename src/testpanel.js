@@ -100,6 +100,7 @@ export function setUpTestPanel({ store, clock }) {
       </fieldset>
       <pre class="facts"></pre>
       <details><summary>Latest growth</summary><pre class="latest"></pre></details>
+      <p class="screen"></p>
     </details>
     <div class="playing" hidden>
       <span></span>
@@ -117,6 +118,20 @@ export function setUpTestPanel({ store, clock }) {
   const walker = find('[aria-label="Sample walker"]');
   const onClick = (selector, run) => find(selector).addEventListener('click', run);
   all.open = window.innerWidth >= 700; // on a phone it would cover the land
+
+  // What the phone says about its screen: how much of its height we get, what it keeps free at the
+  // top and bottom, and the status bar setting of this version.
+  const ruler = document.createElement('i');
+  ruler.style.cssText = 'position: fixed; visibility: hidden; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';
+  panel.append(ruler);
+  const measure = () => {
+    const { paddingTop, paddingBottom } = getComputedStyle(ruler);
+    const bar = document.querySelector('[name=apple-mobile-web-app-status-bar-style]').content;
+    find('.screen').textContent = `Screen: ${window.innerHeight} of ${window.screen.height} high, top ${parseInt(paddingTop, 10)}, bottom ${parseInt(paddingBottom, 10)}, bar ${bar}, ${navigator.standalone ? 'app' : 'browser'}`;
+  };
+  window.addEventListener('resize', measure);
+  all.addEventListener('toggle', measure);
+  measure();
 
   let refresh = () => {};
   let play = null; // the time-lapse being shown

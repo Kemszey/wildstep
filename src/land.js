@@ -226,7 +226,7 @@ function drawGround(landscape, tiles, isShown, materials) {
   // The way out of the land at one of its corners, so that falling water has no gaps there.
   const outward = (x, z) => {
     let [outX, outZ] = [0, 0];
-    for (const [tx, tz] of [[x, z], [x - 1, z], [x, z - 1], [x - 1, z - 1]]) if (tileAt(tx, tz)) { outX -= tx - x + 0.5; outZ -= tz - z + 0.5; }
+    for (const [tx, tz] of [[x, z], [x - 1, z], [x, z - 1], [x - 1, z - 1]]) if (tileAt(tx, tz) && isShown(tx, tz)) { outX -= tx - x + 0.5; outZ -= tz - z + 0.5; }
     const length = Math.hypot(outX, outZ) || 1;
     return [outX / length, outZ / length];
   };
@@ -430,7 +430,10 @@ function drawGround(landscape, tiles, isShown, materials) {
         const row = PARTS + 1;
         const edge = Array.from({ length: row }, (_, i) => net[[i, i * row + PARTS, PARTS * row + PARTS - i, (PARTS - i) * row][side]]);
         // The sea runs over on the sides that we see. A river may also come in here instead.
-        const overSea = salt ? edgePiece(x, z, side) : null;
+        // While new sea is still on its way, the old edge keeps its waterfall. How far along it a
+        // place is, is then measured across the screen.
+        const waits = salt && tileAt(x + dx, z + dz) && dx + dz > 0;
+        const overSea = waits ? { begin: (p[2] - p[0]) * 0.71, long: (q[2] - q[0] - p[2] + p[0]) * 0.71 } : salt ? edgePiece(x, z, side) : null;
         const leaves = salt ? overSea : Math.cos(way) * dx + Math.sin(way) * dz > 0.12;
         const mix = (from, to, share) => from.map((value, n) => value + (to[n] - value) * share);
         const strips = Array.from({ length: PARTS }, (_, i) => [i, edge[i], edge[i + 1]]);
