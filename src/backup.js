@@ -77,31 +77,36 @@ export function createVault(name, dayName = null, storage = localStorage) {
     noteBackup: (date) => put(dateName, JSON.stringify({ date, seed: readAs(name).seed })),
     open: ({ save, made }) => replace({ save: JSON.stringify(save), backup: JSON.stringify({ date: made, seed: save.seed }), day: made }, true),
     before() { try { const save = JSON.parse(readAs(beforeName).save); return looksRight(save) ? save : null; } catch { return null; } },
-    // The two lands change places, so going back can itself be undone.
+    // For a rescue: there is no button for it. The two lands change places, so it can itself be undone.
     goBack() { const before = readAs(beforeName); if (before?.save) replace(before, false); },
   };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dateOf = (day) => { const [year, month, date] = day.split('-').map(Number); return new Date(year, month - 1, date); };
-export const inWords = (day) => dateOf(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+export const inWords = (day) => dateOf(day).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' });
 
-export function sumUp(save) {
-  const walked = save.entries.filter(({ growth }) => growth);
-  if (!walked.length) return 'nothing has grown yet';
-  const last = walked.map(({ date }) => date).sort().at(-1);
-  return `${walked.length} ${walked.length === 1 ? 'day' : 'days'} walked, last on ${inWords(last)}`;
+// What to say about a land when two are compared.
+export const factsOf = ({ entries }) => ({
+  active: entries.filter(({ growth }) => growth).length,
+  steps: entries.reduce((sum, entry) => sum + entry.steps, 0),
+  last: entries.map(({ date }) => date).sort().at(-1) ?? null,
+});
+
+// Whether the land in a backup is `older` or `newer` than the one of now, the `same`, or `level`:
+// another land that was last updated on the same day.
+export function compareLands(backup, now) {
+  const related = backup.seed === now.seed;
+  if (related && JSON.stringify(backup.entries) === JSON.stringify(now.entries)) return 'same';
+  const [theirs, ours] = [factsOf(backup), factsOf(now)];
+  if (theirs.last !== ours.last) return (theirs.last ?? '') < (ours.last ?? '') ? 'older' : 'newer';
+  if (!related) return 'level';
+  return theirs.steps < ours.steps ? 'older' : 'newer';
 }
 
-const daysFrom = (day, today) => Math.round((dateOf(today) - dateOf(day)) / DAY_MS);
-
+export const daysFrom = (day, today) => Math.round((dateOf(today) - dateOf(day)) / DAY_MS);
 // Whether it is time for a new backup. A land that has not changed since the last one needs none.
 export function isDue({ entries }, last, today) {
   const fresh = entries.filter(({ paused }) => !paused).map(({ date }) => date).filter((date) => !last || date > last).sort();
   return fresh.length > 0 && daysFrom(last ?? fresh[0], today) > BACKUP.remindAfter;
-}
-
-export function ago(day, today) {
-  const days = daysFrom(day, today);
-  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 }

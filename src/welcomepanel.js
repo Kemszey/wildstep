@@ -1,101 +1,48 @@
-// The welcome before the first steps, and the panel that shows how to install Wildstep.
+// The welcome before the first steps, and after it the recommendation to install Wildstep.
 // The words for each device are in install.js.
-import { adviceFor, DEVICES, GUIDES, lookAt } from './install.js';
+import { lookAt, recommendationFor } from './install.js';
+import { POPUP } from './settings.js';
+import { write } from './words.js';
 
-const drawing = (inside) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inside}</svg>`;
-const dots = (places, name) => `<span role="img" aria-label="${name}">${drawing(places.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.2" fill="currentColor"/>`).join(''))}</span>`;
-const PICTURES = {
-  dots: dots([[6, 12], [12, 12], [18, 12]], 'the button with three dots'),
-  more: dots([[12, 6], [12, 12], [12, 18]], 'the button with three dots'),
-  share: `<span role="img" aria-label="the square with an arrow">${drawing('<path d="M8.5 9H6v11.5h12V9h-2.5M12 14.5V3M8.5 6.5 12 3l3.5 3.5"/>')}</span>`,
-  add: `<span aria-hidden="true">${drawing('<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 8.5v7M8.5 12h7"/>')}</span>`,
-};
-const inPictures = (step) => step.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\{(\w+)\}/g, (_, name) => PICTURES[name]);
-
-const opensAsApp = matchMedia('(display-mode: standalone)');
-
-export function setUpWelcome({ hasLand }) {
+// `needsInstalling` tells whether the recommendation is of any use here.
+export function setUpWelcome({ needsInstalling }) {
   const [welcome, install] = [document.getElementById('welcome'), document.getElementById('install')];
-  const find = (selector) => install.querySelector(selector);
-  const [chosen, button, status, close] = [find('select'), find('.now'), find('.status'), find('.close')];
-  const menuButton = document.querySelector('[data-opens="install"]');
-  const here = lookAt(navigator.userAgent, navigator.maxTouchPoints);
-  let installed = navigator.standalone === true || opensAsApp.matches;
-  let pretended = null; // test mode can show the welcome as the installed app does
+  let asApp = null; // test mode can show the welcome as the installed app does
+  let opened = 0;
 
-  // Some browsers can install by themselves when we ask. `offer` is caught early, in index.html.
-  const offer = () => window.installOffer ?? null;
+  write(install.querySelector('p'), ...recommendationFor(lookAt(navigator.userAgent, navigator.maxTouchPoints)));
 
-  function show(text = '', isBusy = false) {
-    const own = chosen.value === here.device;
-    const { steps } = GUIDES[own ? here.guide : DEVICES[chosen.value]];
-    const direct = own && offer() !== null && !installed;
-    find('.advice').textContent = adviceFor({ device: chosen.value, here, hasLand: hasLand(), address: location.host + location.pathname.replace(/\/(index\.html)?$/, '') });
-    find('.steps').innerHTML = steps.map((step) => `<li><div>${inPictures(step)}</div></li>`).join('');
-    find('.steps').hidden = direct || isBusy || (own && installed);
-    button.hidden = !direct;
-    status.textContent = text;
-    menuButton.hidden = installed;
+  // The buttons of the main screen stay away until all of it has been read.
+  function open(dialog) {
+    document.body.classList.add('welcoming');
+    opened = performance.now();
+    dialog.showModal();
   }
 
-  function open(fromWelcome) {
-    chosen.value = here.device;
-    close.textContent = fromWelcome ? 'Not now, begin here' : 'Close';
-    show();
-    install.showModal();
-    install.scrollTop = 0;
+  function leave(dialog) {
+    if (!dialog.open || dialog.classList.contains('leaving')) return;
+    dialog.classList.add('leaving');
+    setTimeout(() => dialog.close(), POPUP.fadeSeconds * 1000);
   }
 
-  function greet(asApp = null) {
-    pretended = asApp;
-    welcome.querySelector('.next').textContent = (pretended ?? installed) ? 'Begin' : 'Next';
-    welcome.showModal();
-    welcome.scrollTop = 0;
+  for (const dialog of [welcome, install]) {
+    dialog.addEventListener('cancel', (event) => { event.preventDefault(); leave(dialog); });
+    dialog.addEventListener('close', () => {
+      dialog.classList.remove('leaving');
+      if (dialog === welcome && !(asApp ?? !needsInstalling())) open(install);
+      else document.body.classList.remove('welcoming');
+    });
   }
+  welcome.querySelector('.big').addEventListener('click', () => leave(welcome));
+  // A tap anywhere, or any key. The second tap of a double tap should not close what the first one opened.
+  install.addEventListener('click', () => { if (performance.now() - opened > 400) leave(install); });
+  install.addEventListener('keydown', (event) => { if (!event.repeat && performance.now() - opened > 400) leave(install); });
 
-  // From the menu the panel is opened by menu.js, which tells us just before.
-  install.addEventListener('opening', () => { chosen.value = here.device; close.textContent = 'Close'; show(); });
-  chosen.addEventListener('change', () => show());
-
-  welcome.querySelector('.next').addEventListener('click', () => {
-    welcome.close();
-    if (!(pretended ?? installed)) open(true);
-  });
-  welcome.querySelector('.have').addEventListener('click', () => {
-    welcome.close();
-    document.querySelector('[data-opens="backup"]').click();
-  });
-
-  button.addEventListener('click', async () => {
-    const asking = offer();
-    window.installOffer = null; // it can be used only once
-    button.disabled = true;
-    try {
-      await asking.prompt();
-      const { outcome } = await asking.userChoice;
-      const agreed = outcome === 'accepted';
-      if (!installed) show(agreed ? 'Installing…' : 'Not installed. You can also do it by hand, like this:', agreed);
-    } catch (error) {
-      console.error(error);
-      show('That did not work. You can also do it by hand, like this:');
-    } finally {
-      button.disabled = false;
-    }
-  });
-
-  window.addEventListener('installoffer', () => { if (install.open) show(); });
-  window.addEventListener('appinstalled', () => {
-    installed = true;
-    show('Installed. You can now open Wildstep like any other app.');
-    close.textContent = 'Close';
-  });
-  // On a computer, the page itself may move into the new app.
-  opensAsApp.addEventListener('change', () => {
-    if (opensAsApp.matches) installed = true;
-    menuButton.hidden = installed;
-    if (installed) welcome.querySelector('.next').textContent = 'Begin';
-  });
-
-  menuButton.hidden = installed;
-  return { greet };
+  return {
+    greet(pretended = null) {
+      if (welcome.open || install.open) return;
+      asApp = pretended;
+      open(welcome);
+    },
+  };
 }

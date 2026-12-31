@@ -1,3 +1,63 @@
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 400 800;
+  font-display: swap;
+  src: url(fonts/JetBrainsMono-400-800.woff2) format('woff2');
+}
+
+@font-face {
+  font-family: Barlow;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/Barlow-400.woff2) format('woff2');
+}
+
+@font-face {
+  font-family: Barlow;
+  font-weight: 600;
+  font-display: swap;
+  src: url(fonts/Barlow-600.woff2) format('woff2');
+}
+
+@font-face {
+  font-family: Barlow;
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/Barlow-400-italic.woff2) format('woff2');
+}
+
+@font-face {
+  font-family: Barlow;
+  font-style: italic;
+  font-weight: 600;
+  font-display: swap;
+  src: url(fonts/Barlow-600-italic.woff2) format('woff2');
+}
+
+:root {
+  --gap: 30px;
+  --top: max(var(--gap), env(safe-area-inset-top));
+  --bottom: max(var(--gap), env(safe-area-inset-bottom));
+  --side: max(var(--gap), 50% - 165px);
+  /* The user's colours (design/concept/design_reference.png). */
+  --black: #000;
+  --hover: #151515;
+  --grey: #303030;
+  --cream: #d8c8b8;
+  --alert: #e1313b;
+  --rest-idle: #37406b;
+  --rest: #5d6ec7;
+  --steps-idle: #5f723a;
+  --steps: #89ac46;
+  --less: #b55454;
+  --neglect: #735557;
+  --time: #f5b971;
+  --streak: #dee791;
+  --place: #7ab8bc;
+  --corner: 10px; /* every panel, button, field and picture; only thin bars, dots and tiny frames differ */
+  --sheet: rgb(0 0 0 / 70%);
+}
 html,
 body {
   margin: 0;
@@ -23,58 +83,881 @@ body {
   cursor: grabbing;
 }
 
-#recentre,
-#menu-open {
+/* The main screen and the menu, as the user designed them for 390 x 844: 30 to the edges, 20
+   between the parts, buttons of 50 x 40, fields of 190. On wider screens everything stays 330
+   wide, in the middle. */
+#edges,
+#shade {
   position: fixed;
-  right: calc(20px + env(safe-area-inset-right));
-  top: calc(20px + env(safe-area-inset-top));
-  width: 60px;
-  height: 60px;
+  inset: 0;
+  pointer-events: none;
+}
+
+#edges {
+  background:
+    linear-gradient(rgb(0 0 0 / 35%), transparent 150px),
+    linear-gradient(to top, rgb(0 0 0 / 35%), transparent 150px);
+}
+
+#shade {
+  z-index: 1;
+  background: #000;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+#shade.on {
+  opacity: 0.45;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#menu-open,
+#countdown,
+#recentre {
+  position: fixed;
+  z-index: 2;
+  top: var(--top);
+}
+
+#menu-open {
+  left: var(--side);
+}
+
+#recentre {
+  right: var(--side);
+}
+
+#menu {
+  position: fixed;
+  z-index: 2;
+  top: calc(var(--top) + 60px);
+  left: var(--side);
+  right: var(--side);
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+#menu > * {
+  pointer-events: auto;
+  animation: drop 0.25s ease-out backwards;
+}
+
+#menu.leaving > * {
+  animation: lift 0.25s ease-in forwards;
+}
+
+/* The icons come and go one shortly after the other, from left to right. All of it takes 0.37 s:
+   LEAVING in menu.js waits for that. */
+#menu > :nth-child(2) { animation-delay: 0.03s; }
+#menu > :nth-child(3) { animation-delay: 0.06s; }
+#menu > :nth-child(4) { animation-delay: 0.09s; }
+#menu > :nth-child(5) { animation-delay: 0.12s; }
+
+@keyframes drop {
+  from { opacity: 0; transform: translateY(-8px); }
+}
+
+@keyframes lift {
+  to { opacity: 0; transform: translateY(-8px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #menu > * { animation-name: arrive; }
+  #menu.leaving > * { animation-name: leaving; }
+}
+
+.knob,
+#countdown,
+#steps {
+  height: 40px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner);
+  background: var(--black);
+  color: var(--cream);
+}
+
+.knob {
+  --idle: var(--cream);
+  --over: var(--cream);
+  --down: var(--cream);
+  position: relative;
   display: grid;
   place-items: center;
-  padding: 0;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  background: #12171c;
-  color: #fff;
+  flex: none;
+  width: 50px;
+  color: var(--idle);
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
-#menu-open {
-  top: calc(92px + env(safe-area-inset-top));
+#pause {
+  --idle: var(--rest-idle);
+  --over: var(--rest);
+  --down: var(--rest);
 }
 
-/* A new backup is due. */
-#menu-open.due::after,
-#menu .due::after {
-  content: '';
-  width: 12px;
-  height: 12px;
-  border: 3px solid #12171c;
-  border-radius: 50%;
-  background: #ffd76a;
+#save {
+  --idle: var(--steps-idle);
+  --over: var(--steps);
+  --down: var(--steps);
 }
 
-#menu-open.due::after {
-  position: absolute;
-  top: 0;
-  right: 0;
+@media (hover: hover) {
+  .knob:hover {
+    background: var(--hover);
+    color: var(--over);
+  }
 }
 
-#menu .due::after {
-  margin-left: auto;
+.knob:active,
+.knob.lit {
+  background: var(--down);
+  color: var(--hover);
+}
+/* The menu button stays as it is: the row below it shows that the menu is open. */
+#menu-open.lit:not(:active) {
+  background: var(--black);
+  color: var(--cream);
 }
 
-#recentre:hover,
-#menu-open:hover {
-  background: #2b353e;
+.icon {
+  display: block;
+  flex: none;
 }
 
-#recentre:focus-visible,
-#menu-open:focus-visible {
-  outline: 3px solid #ffd76a;
+.knob:focus-visible,
+.bare:focus-visible,
+.big:focus-visible,
+.tabs button:focus-visible,
+.timeline button:focus-visible,
+.list:focus-visible,
+#steps:focus-visible {
+  outline: 3px solid var(--time);
   outline-offset: 3px;
+}
+
+#countdown,
+#steps {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  text-align: center;
+}
+
+#countdown {
+  left: 0;
+  right: 0;
+  width: min(190px, 100% - 200px);
+  margin: 0 auto;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 40px;
+  white-space: nowrap;
+}
+
+#countdown:empty {
+  display: none;
+}
+
+/* The red dot: something new, or a backup is due. */
+.knob.due::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--alert);
+}
+
+/* The panels. They fill the room between the two rows, and only scroll if there is no other way. */
+.sheets {
+  position: fixed;
+  z-index: 2;
+  top: calc(var(--top) + 120px);
+  bottom: calc(var(--bottom) + 60px);
+  left: var(--side);
+  right: var(--side);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--corner);
+  scrollbar-width: none;
+  pointer-events: none;
+}
+
+.sheet {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  padding: 20px;
+  border-radius: var(--corner);
+  background: var(--sheet);
+  color: var(--cream);
+  font: 400 14px/17px Barlow, system-ui, sans-serif;
+  pointer-events: auto;
+  animation: arrive 0.2s;
+}
+
+/* The spacing (the user's rule): 20 from the edge of a panel to what is in it, 20 between parts and
+   paragraphs, and 10 between things that belong together, such as a number and its description.
+   It is measured from the letters themselves, as in the design: from the foot of one line to the top of
+   the capitals in the next. So the empty room that every line of text has around it is cut off first. */
+.sheet > * + *,
+.asking > * + * {
+  margin-top: 20px;
+}
+
+.pair div > p + p,
+#landmarks .bar + .pair,
+.list p + p,
+#mood .line,
+.asking div > p:nth-child(2) {
+  margin-top: 10px;
+}
+
+/* Lines that read on as one paragraph. */
+.full p + .distance,
+.name + .about,
+.asking .last-day {
+  margin-top: 7px;
+}
+
+.sheet p:empty {
+  margin-top: 0;
+}
+
+.sheet :is(p, h3),
+dialog :is(p, h2) {
+  --cut-top: 0.307em;
+  --cut-foot: 0.207em;
+  text-box: trim-both cap alphabetic;
+}
+
+.sheet :is(h3, .number, .word, .reached),
+#popup h2 {
+  --cut-top: 0.235em;
+  --cut-foot: 0.235em;
+}
+
+/* The same for older browsers. */
+@supports not (text-box: trim-both cap alphabetic) {
+  .sheet :is(p, h3):not(:empty),
+  dialog :is(p, h2):not(:empty) {
+    display: flow-root;
+  }
+
+  .sheet :is(p, h3):not(:empty)::before,
+  dialog :is(p, h2):not(:empty)::before {
+    content: '';
+    display: table;
+    margin-bottom: calc(-1 * var(--cut-top));
+  }
+
+  .sheet :is(p, h3):not(:empty)::after,
+  dialog :is(p, h2):not(:empty)::after {
+    content: '';
+    display: table;
+    margin-top: calc(-1 * var(--cut-foot));
+  }
+}
+
+.sheets.leaving .sheet,
+.sheets.leaving .big {
+  animation: leaving 0.25s forwards;
+}
+
+.sheet h2,
+.sheet h3 {
+  margin: 0;
+  font: 800 16.5px/1.2 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.sheet h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sheet h3 {
+  font-size: 13.5px;
+}
+
+:where(.sheet p) {
+  margin: 0;
+}
+
+.sheet p {
+  text-wrap: pretty; /* no single word on the last line, where the browser can */
+}
+
+/* Wherever the narrator speaks. Facts and practical texts stay upright. */
+.voice {
+  font-style: italic;
+}
+
+.sheet b {
+  white-space: nowrap; /* a number stays with its unit */
+  font-weight: 600;
+}
+
+.sheet .number {
+  font: 800 20px/1.2 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.steps,
+#steps.stored {
+  color: var(--steps);
+}
+
+.rest:not(section),
+#steps.paused {
+  color: var(--rest);
+}
+
+.time {
+  color: var(--time);
+}
+
+.place {
+  color: var(--place);
+}
+
+.more {
+  color: var(--steps);
+}
+
+.less {
+  color: var(--less);
+}
+
+.neglect {
+  color: var(--neglect);
+}
+
+.flame {
+  color: var(--streak);
+}
+
+.pair {
+  display: flex;
+  justify-content: space-between;
+}
+
+.pair > :last-child {
+  text-align: right;
+}
+
+#statistics .total {
+  font-size: 33px;
+}
+
+#statistics .since {
+  margin-top: 10px;
+}
+
+/* The small tabs. The room that is left is shared evenly, so that all of them have the same edges. */
+.tabs {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.tabs button {
+  position: relative;
+  flex: 1 0 auto;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner);
+  background: var(--sheet);
+  color: var(--cream);
+  font: 600 12px/30px 'JetBrains Mono', ui-monospace, monospace;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  animation: arrive 0.2s;
+}
+
+/* A finger needs more room than the eye. */
+.tabs button::after {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
+}
+
+@media (hover: hover) {
+  .tabs button:hover {
+    background: var(--black);
+  }
+}
+
+.tabs button:active,
+.tabs button.lit {
+  background: var(--cream);
+  color: var(--hover);
+}
+
+.sheets.leaving .tabs {
+  animation: leaving 0.25s forwards;
+}
+
+/* Today */
+.goals {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.goals .icon {
+  color: var(--grey);
+  transition: color 0.6s;
+}
+
+.goals .on {
+  color: var(--steps);
+}
+
+.goals .on:nth-of-type(1) {
+  color: var(--less);
+}
+
+.goals .on:nth-of-type(2) {
+  color: var(--streak);
+}
+
+.stretch {
+  flex: 3;
+  overflow: hidden;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--grey);
+}
+
+.stretch ~ .stretch {
+  flex: 7;
+}
+
+.stretch span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--steps);
+  transition: width 1.6s ease-in-out;
+}
+
+.says {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: 0 !important;
+  opacity: 0;
+  transition: grid-template-rows 0.5s, opacity 0.8s 0.2s;
+}
+
+/* Cut off while it opens, but below the tails of the letters. */
+.says > div {
+  min-height: 0;
+  clip-path: inset(0 0 -5px);
+}
+
+.says.on {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.says p {
+  margin-top: 20px;
+}
+
+.still * {
+  transition: none !important;
+}
+
+/* Mood */
+.timeline {
+  display: flex;
+  margin: -10px -5px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.timeline button {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.timeline .icon {
+  box-sizing: content-box;
+  width: 10px;
+  height: 10px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 5px;
+}
+
+.timeline [aria-pressed='true'] .icon {
+  border-color: var(--cream);
+}
+
+.timeline .none,
+.what .none,
+.word.none {
+  color: var(--grey);
+}
+
+#mood .word {
+  font: 800 20px/1.2 'JetBrains Mono', ui-monospace, monospace;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+#mood .line {
+  text-wrap: wrap;
+}
+
+/* Rest & Neglect */
+#rest .top {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.ring {
+  position: relative;
+  flex: none;
+  height: 70px;
+}
+
+.ring circle {
+  fill: none;
+  stroke: var(--grey);
+  stroke-width: 10;
+}
+
+.ring .arc {
+  stroke: var(--rest);
+  stroke-linecap: round;
+}
+
+.ring .left {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-box: normal;
+}
+
+#rest .below {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+#rest .below > :first-child {
+  flex: 1;
+  text-align: right;
+}
+
+#rest .neglected + p {
+  margin-top: 10px;
+}
+
+#rest .away {
+  margin-top: 20px;
+}
+
+.dots {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(7, 10px);
+  gap: 10px;
+  align-content: start;
+}
+
+.dots i {
+  height: 10px;
+  border-radius: 50%;
+  background: var(--grey);
+}
+
+.dots .on {
+  background: var(--neglect);
+}
+
+.bar {
+  overflow: hidden;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--grey);
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--time);
+}
+
+#landmarks .to-go,
+#landmarks .share {
+  font-size: 21px;
+}
+
+/* The buttons that belong to a panel stand in a row below it and share its width. Tapped, or chosen,
+   they turn cream; the important ones are red. */
+.actions {
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+
+.big {
+  --ink: var(--cream);
+  --paper: var(--cream);
+  --on-paper: var(--hover);
+  display: grid;
+  flex: 1;
+  place-items: center;
+  height: 60px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner);
+  background: var(--sheet);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+  pointer-events: auto;
+  animation: arrive 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.big.red {
+  --ink: var(--alert);
+  --paper: var(--alert);
+  --on-paper: var(--cream);
+}
+
+@media (hover: hover) {
+  .big:hover {
+    background: rgb(21 21 21 / 70%); /* --hover, as see-through as a panel */
+  }
+
+  .big.green:hover:not(:active) {
+    color: var(--steps);
+  }
+
+  .bare:hover {
+    color: #fff;
+  }
+}
+
+.big:active,
+.big[aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--on-paper);
+}
+
+.big:disabled {
+  background: var(--sheet);
+  color: var(--grey);
+  cursor: default;
+}
+
+.big.green {
+  --ink: var(--steps-idle);
+  --paper: var(--steps);
+}
+
+/* The small cross in the corner of a panel. */
+.bare {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 40px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cream);
+  transition: color 0.2s;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bare:active {
+  color: #fff;
+}
+/* The list of landmarks scrolls by itself, so that the panel keeps its place. */
+#landmarks {
+  overflow: hidden;
+}
+
+.unlocked {
+  display: flex;
+  flex: 0 1 auto !important;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.unlocked h3,
+.unlocked .reached {
+  font: 800 13.5px/1.2 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.list {
+  --above: 0px;
+  --below: 0px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  margin: 0 0 -5px;
+  padding: 3px 0 5px; /* for the parts of letters that stick out */
+  outline-offset: 4px;
+  list-style: none;
+  scrollbar-width: none;
+  mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+}
+
+.list.above { --above: 28px; }
+.list.below { --below: 44px; }
+
+.list::-webkit-scrollbar,
+.sheets::-webkit-scrollbar {
+  display: none;
+}
+
+.unlocked .list {
+  margin-top: 17px;
+}
+
+.list li + li {
+  margin-top: 20px;
+}
+
+#statistics,
+#guide,
+#photo {
+  gap: 10px;
+}
+
+/* A panel with its own buttons. */
+.part {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#guide .reminder {
+  margin-bottom: 10px;
+}
+
+#photo .sheet {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#photo .frame {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+
+#photo img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  border-radius: var(--corner);
+}
+
+#photo img:not([src]) {
+  visibility: hidden;
+}
+
+#photo .status {
+  text-align: center;
+}
+
+@media (min-width: 700px) {
+  #photo {
+    left: max(var(--gap), 50% - 360px);
+    right: max(var(--gap), 50% - 360px);
+  }
+
+  #photo .actions {
+    align-self: center;
+    width: 330px;
+  }
+}
+
+.dismiss {
+  position: absolute;
+  top: 10px;
+  right: 5px;
+  margin: 0;
+}
+
+/* A narrow phone. */
+@media (max-width: 380px) {
+  .tabs {
+    gap: 6px;
+  }
+
+  .tabs button {
+    font-size: 11.5px;
+  }
+}
+
+/* In the browser of a phone, the reminder and a text do not fit together. There the reminder stands
+   below the tabs, in the place of the text, until a tab is chosen (LOW in guidepanel.js). */
+@media (max-height: 790px) {
+  #guide .reminder {
+    order: 1;
+    margin-bottom: 0;
+  }
+
+  #guide:has(.tabs .lit) .reminder {
+    display: none;
+  }
+}
+
+/* The smallest phones: a little less above and below, so that nothing has to scroll. */
+@media (max-height: 655px) {
+  .sheet {
+    padding-block: 14px;
+  }
+
+  .dismiss {
+    top: 4px;
+  }
+}
+
+@keyframes arrive {
+  from { opacity: 0; }
+}
+
+@keyframes leaving {
+  to { opacity: 0; }
 }
 
 [hidden] {
@@ -90,8 +973,9 @@ input {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  width: min(100% - 40px, 420px);
+  z-index: 2;
+  bottom: var(--bottom);
+  width: min(330px, 100% - 2 * var(--gap));
   margin: auto;
   /* The map can still be dragged in the gaps around the field. */
   pointer-events: none;
@@ -99,526 +983,155 @@ input {
 
 #entry .row {
   display: flex;
-  gap: 10px;
+  gap: 20px;
+}
+
+#entry .row > * {
   pointer-events: auto;
-}
-
-/* A dark backing keeps the words readable on top of the land. */
-#status,
-#entry label {
-  display: block;
-  width: fit-content;
-  margin: 0 0 8px;
-  padding: 2px 10px;
-  border-radius: 8px;
-  background: rgb(18 23 28 / 80%);
-}
-
-#status:empty {
-  display: none;
 }
 
 #steps {
   flex: 1;
   min-width: 0;
-  height: 60px;
-  box-sizing: border-box;
-  padding: 0 12px;
-  border: 2px solid #fff;
-  border-radius: 12px;
-  background: #12171c;
-  color: #fff;
-  font-size: 24px;
+  font-size: 25px;
+  font-weight: 800;
 }
 
-#save,
+#steps::placeholder {
+  color: var(--grey);
+  opacity: 1;
+}
+
 dialog button {
-  min-height: 60px;
+  min-height: 50px;
   padding: 0 22px;
   border: 0;
-  border-radius: 12px;
-  background: #ffd76a;
-  color: #12171c;
-  font-weight: 700;
+  border-radius: var(--corner);
+  background: var(--cream);
+  color: var(--hover);
+  font: 800 16px/20px 'JetBrains Mono', ui-monospace, monospace;
   cursor: pointer;
 }
 
-#save {
-  padding: 0 16px;
-}
-
-/* Calmer than Save, which is the button for every day. */
-#pause {
-  min-height: 60px;
-  min-width: 78px;
-  padding: 0 8px;
-  border: 2px solid #fff;
-  border-radius: 12px;
-  background: #12171c;
-  color: #fff;
-  font-size: 18px;
-  line-height: 1.2;
-  cursor: pointer;
-}
-
-#pause small {
-  display: block;
-  font-size: 14px;
-}
-
-#pause[aria-pressed="true"] {
-  border-color: #7fb2f0;
-  background: #2c5a94;
-}
-
-#pause[aria-disabled="true"] {
-  border-color: #59636c;
-  color: #98a2ab;
-  cursor: default;
-}
-
-#pause:focus-visible,
-#steps:focus-visible,
-#save:focus-visible,
 dialog button:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 3px;
 }
 
 dialog {
-  width: min(100% - 40px, 380px);
+  width: min(100% - 60px, 380px);
+  padding: 20px;
   box-sizing: border-box;
-  border: 2px solid #fff;
-  border-radius: 16px;
-  background: #12171c;
-  color: #fff;
+  border: 0;
+  border-radius: var(--corner);
+  background: rgb(0 0 0 / 88%);
+  color: var(--cream);
+  font: 400 17px/21px Barlow, system-ui, sans-serif;
 }
 
 dialog::backdrop {
   background: rgb(0 0 0 / 60%);
 }
 
-.panel {
-  color-scheme: dark;
-  scrollbar-width: thin;
-  scrollbar-color: #7d8790 transparent;
-  max-height: calc(100% - 40px);
-  overflow-y: auto;
-}
-
-.panel h2 {
-  margin: 0 0 8px;
+/* Panels in the middle of the screen: the pop-ups, the welcome and the recommendation after it. The
+   main screen stays visible behind a pop-up, but not behind the other two (welcoming). */
+.greeting {
+  width: min(330px, 100% - 2 * var(--gap));
+  padding: 0;
   outline: none;
-  font-size: 24px;
-}
-
-.panel h3 {
-  margin: 16px 0 2px;
-  color: #ffd76a;
-  font-size: 18px;
-}
-
-.panel p {
-  margin: 0;
-  font-size: 18px;
-  white-space: pre-line;
-}
-
-#photo {
-  width: min(620px, calc(100% - 40px));
-  padding: 16px;
-}
-
-#photo .choices {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-#photo .choices button {
-  min-height: 52px;
-  padding: 0 8px;
-}
-
-#photo .choices [aria-pressed="true"] {
-  border-color: #ffd76a;
-  color: #ffd76a;
-}
-
-/* Keeps its size, so that the buttons below never jump. */
-#photo .frame {
-  display: grid;
-  place-items: center;
-  height: min(46vh, 420px);
-  margin: 12px 0;
-}
-
-#photo img {
-  max-width: 100%;
-  max-height: min(46vh, 420px);
-  box-sizing: border-box;
-  border: 1px solid #7d8790; /* the photo is as dark as the panel */
-  border-radius: 6px;
-}
-
-#photo img:not([src]) {
-  visibility: hidden;
-}
-
-#photo .send {
-  width: 100%;
-}
-
-#photo .send:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-#photo .status,
-#backup .last,
-#backup .status {
-  color: #ffd76a;
-}
-
-#photo .status:not(:empty),
-#backup .status:not(:empty) {
-  margin-top: 12px;
-}
-
-.panel .close {
-  width: 100%;
-  margin-top: 12px;
-}
-
-#backup button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-#menu .items {
-  display: grid;
-  gap: 12px;
-}
-
-#menu .items button {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  text-align: left;
-}
-
-#menu .close {
-  border-color: transparent;
   background: none;
-  color: #ffffff;
 }
 
-#welcome {
-  text-align: center;
+.greeting::backdrop {
+  background: rgb(0 0 0 / 45%);
 }
 
-#welcome img {
-  border-radius: 24px;
+.greeting[open],
+.greeting[open]::backdrop {
+  animation: arrive 0.25s;
 }
 
-#welcome p {
-  margin-bottom: 10px;
+.greeting.leaving,
+.greeting.leaving::backdrop {
+  animation: leaving 0.25s forwards;
 }
 
-#welcome button {
-  width: 100%;
-  margin-top: 12px;
+.greeting :is(.sheet, .big) {
+  animation: none;
+}
+
+:is(#menu-open, #countdown, #recentre, #entry) {
+  transition: opacity 0.4s;
+}
+
+.welcoming :is(#menu-open, #countdown, #recentre, #entry) {
+  opacity: 0;
+}
+
+.greeting h2 {
+  outline: none;
+}
+
+#welcome :is(.to, h2) {
+  --cut-top: 0.235em;
+  --cut-foot: 0.235em;
+  color: var(--steps);
+}
+
+#welcome .to {
+  font: 800 21px/1.2 'JetBrains Mono', ui-monospace, monospace;
+}
+
+#welcome h2 {
+  display: flow-root;
+  margin-top: 10px;
+  font-size: 33.3px;
+}
+
+.greeting .actions {
+  margin-top: 10px;
+}
+
+/* A little higher than the others, for a larger icon (the user's choice). */
+#welcome .big {
+  height: 70px;
+}
+
+#welcome.leaving .big {
+  background: var(--paper);
+  color: var(--on-paper);
 }
 
 #install {
-  width: min(460px, calc(100% - 40px));
+  cursor: pointer;
 }
 
-#install .status:not(:empty) {
-  margin-top: 12px;
-  color: #ffd76a;
-}
-
-#install .now {
-  width: 100%;
-  margin-top: 16px;
-}
-
-#install .steps {
-  display: grid;
-  gap: 14px;
-  margin: 16px 0;
-  padding: 0;
-  counter-reset: step;
-  list-style: none;
-  font-size: 18px;
-}
-
-#install li {
+#install h2 {
   display: flex;
-  gap: 12px;
-  counter-increment: step;
 }
 
-#install li::before {
-  content: counter(step);
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: #ffd76a;
-  color: #12171c;
-  font-weight: 700;
-  line-height: 32px;
-  text-align: center;
+#install h2::before,
+#install h2::after {
+  content: none;
 }
 
-/* The pictures of buttons, in the line of the text. */
-#install li span {
-  display: inline-block;
-  padding: 1px 4px;
-  border-radius: 6px;
-  background: #2b353e;
-  line-height: 0;
-  vertical-align: middle;
+/* The pop-ups. */
+#popup:not(.asking-this) {
+  cursor: pointer;
 }
 
-#install label {
-  display: block;
-  margin-top: 16px;
-  color: #c3ccd4;
-  font-size: 16px;
+#popup h2 {
+  display: flow-root;
+  font-size: 21px;
 }
-
-#install select {
-  display: block;
-  width: 100%;
-  min-height: 48px;
-  margin-top: 4px;
-  padding: 0 10px;
-  border: 2px solid #7d8790;
-  border-radius: 12px;
-  background: #12171c;
-  color: #fff;
-  font: inherit;
-  font-size: 18px;
-}
-
-#install select:focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: 3px;
-}
-
-#help {
-  width: min(560px, calc(100% - 48px));
-}
-
-#help .close {
-  margin-top: 20px;
-}
-
-#journal {
-  width: min(460px, calc(100% - 40px));
-  padding: 16px;
-}
-
-#journal .km {
-  font-size: 44px;
-  font-weight: 700;
-  line-height: 1.1;
-}
-
-#journal .passed {
-  margin-top: 12px;
-}
-
-#journal .way {
-  height: 8px;
-  margin: 8px 0;
-  border-radius: 4px;
-  background: #2b353e;
-}
-
-#journal .way span {
-  display: block;
-  height: 100%;
-  min-width: 8px;
-  border-radius: 4px;
-  background: #ffd76a;
-}
-
-#journal .months {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 20px 0 6px;
-}
-
-#journal .months h3 {
-  margin: 0;
-}
-
-#journal .months button {
-  min-height: 48px;
-  width: 56px;
-  padding: 0;
-  font-size: 28px;
-  line-height: 1;
-}
-
-#journal button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-#journal .weekdays,
-#journal .days {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
-}
-
-#journal .weekdays {
-  margin-bottom: 4px;
-  color: #c3ccd4;
-  font-size: 14px;
-  text-align: center;
-}
-
-#journal .days button {
-  min-height: 44px;
-  padding: 0;
-  border-radius: 8px;
-  font-size: 16px;
-  font-weight: 400;
-}
-
-/* More steps are brighter: one colour, from dark to light. */
-#journal .level-0 {
-  background: none;
-  color: #c3ccd4;
-}
-
-#journal .level-1 {
-  background: #20382b;
-  color: #fff;
-}
-
-#journal .level-2 {
-  background: #285c3d;
-  color: #fff;
-}
-
-#journal .level-3 {
-  background: #337a4c;
-  color: #fff;
-}
-
-#journal .level-4 {
-  background: #67bb78;
-  color: #12171c;
-}
-
-#journal .level-5 {
-  background: #b4ebae;
-  color: #12171c;
-}
-
-/* Another colour and a pause sign, so that it never looks like a number of steps. */
-#journal .paused {
-  background: #2c5a94;
-  color: #fff;
-}
-
-#journal .days .paused::after {
-  content: '';
-  display: block;
-  width: 3px;
-  height: 9px;
-  margin: 1px auto 0;
-  border: solid #fff;
-  border-width: 0 3px;
-}
-
-#journal .days .today {
-  box-shadow: inset 0 0 0 2px #ffd76a;
-}
-
-#journal .days [aria-pressed="true"] {
-  outline: 3px solid #fff;
-  outline-offset: -1px;
-}
-
-#journal .key {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  margin: 8px 0;
-  color: #c3ccd4;
-  font-size: 14px;
-}
-
-#journal .key i {
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-}
-
-#journal dl {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px 12px;
-  margin: 20px 0 16px;
-}
-
-#journal dt {
-  color: #ffd76a;
-  font-size: 16px;
-}
-
-#journal dd {
-  margin: 0;
-  font-weight: 700;
-}
-
-#journal small {
-  display: block;
-  font-size: 15px;
-  font-weight: 400;
-}
-
-#journal .small {
-  color: #c3ccd4;
-  font-size: 15px;
-}
-
-#backup .menu,
-#backup .ask,
-#confirm form {
-  display: grid;
-  gap: 12px;
-}
-
-#confirm p {
-  margin: 0;
-}
-
-dialog .quiet,
-#confirm button[value='no'] {
-  border: 2px solid #fff;
-  background: none;
-  color: #fff;
-}
-
 #testpanel {
   position: fixed;
-  top: calc(12px + env(safe-area-inset-top));
+  top: calc(var(--top) + 54px);
   left: calc(12px + env(safe-area-inset-left));
   width: 240px;
   box-sizing: border-box;
   /* Ends above the step field, and scrolls if there is not enough room. */
-  max-height: calc(100% - 190px);
+  max-height: calc(100% - 180px);
   overflow-y: auto;
   padding: 6px 12px;
   border-radius: 12px;
@@ -720,8 +1233,9 @@ dialog .quiet,
 #message {
   position: fixed;
   inset: 0;
-  z-index: 1;
-  margin: auto;
+  z-index: 3;
+  margin: auto auto 120px; /* below the Backup panel, which is needed most when this shows */
+  pointer-events: none;
   width: min(80%, 26em);
   height: fit-content;
   text-align: center;

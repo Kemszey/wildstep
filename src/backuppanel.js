@@ -1,96 +1,123 @@
-// The button and the panel to save and open a backup. What is in the file: see backup.js.
-import { ago, createVault, inWords, isDue, pack, sumUp, unpack } from './backup.js';
+// The panel to save and open a backup. What is in the file: see backup.js.
+import { compareLands, createVault, daysFrom, factsOf, inWords, isDue, pack, unpack } from './backup.js';
+import { runsAsApp } from './install.js';
 import { handOver } from './sharing.js';
-
-const NEWS = 'wildstep-news'; // what to say once the page has loaded again
+import { count, tick, write } from './words.js';
 
 // Asks the browser never to clear the land by itself when it runs out of room.
 const protect = () => navigator.storage?.persist?.().catch(() => {});
 
-export function setUpBackup({ name, dayName, clock, test, isBusy }) {
+export function setUpBackup({ name, dayName, clock, test, isBusy, menu }) {
   const vault = createVault(name, dayName);
-  const dialog = document.getElementById('backup');
-  const find = (selector) => dialog.querySelector(selector);
+  const panel = document.getElementById('backup');
+  const find = (selector) => panel.querySelector(selector);
   const picker = find('input[type="file"]');
-  const [menu, ask, status] = [find('.menu'), find('.ask'), find('.status')];
-  const [menuButton, entry] = [document.getElementById('menu-open'), document.querySelector('[data-opens="backup"]')];
-  let answer = null; // what "Replace" will do
+  const [first, second, save] = [find('.first'), find('.second'), find('.save')];
+  let found = null; // the backup that was opened, waiting for an answer
 
-  // A small dot on the menu button, and on Backup in the menu, when a new one is due. Nothing pops up.
+  // The dot stays until a new backup is saved. Nothing pops up.
   function remind(land) {
     const due = land !== null && isDue(land, vault.lastBackup(land.seed), clock.today());
-    for (const button of [menuButton, entry]) button.classList.toggle('due', due);
-    menuButton.title = due ? 'Menu: time for a new backup' : 'Menu';
-    menuButton.setAttribute('aria-label', menuButton.title);
-    return due;
+    menu.mark('backup', due, 'time for a new one');
+    save.classList.toggle('red', due);
   }
 
-  function show(text = '') {
+  function show() {
     const [land, last] = [vault.land(), vault.lastBackup()];
-    find('.last').textContent = (last ? `Last backup: ${ago(last, clock.today())}.` : 'No backup of this land yet.') + (remind(land) ? ' Time for a new one.' : '');
-    find('.save').disabled = !land?.entries.length;
-    const before = vault.before();
-    find('.back').hidden = !before?.entries.length;
-    menu.hidden = false;
-    find('.close').hidden = false;
-    ask.hidden = true;
-    status.textContent = text;
+    const days = last && daysFrom(last, clock.today());
+    if (!last) find('.last').textContent = 'Latest backup: none yet.';
+    else if (days > 1) write(find('.last'), 'Latest backup: ', ['time', `${days} days`], ' ago.');
+    else write(find('.last'), 'Latest backup: ', ['time', days === 1 ? 'yesterday' : 'today'], '.');
+    save.disabled = !land?.entries.length;
+    remind(land);
   }
 
-  // The page starts again with the other land, and then says what has happened.
-  function startAgain(news) {
-    sessionStorage.setItem(NEWS, news);
-    location.reload();
+  // The second panel takes the place of the first, until it is answered.
+  function showSecond(shown) {
+    second.hidden = !shown;
+    first.hidden = shown;
+  }
+  function closeSecond() {
+    found = null;
+    showSecond(false);
+  }
+  function openSecond(asks) {
+    find('.asking').hidden = !asks;
+    find('.telling').hidden = asks;
+    find('.yes').hidden = !asks;
+    find('.second h3').textContent = asks ? 'REPLACE?' : 'BACKUP';
+    showSecond(true);
+    find('.no').focus({ focusVisible: false });
+  }
+  function tell(text) {
+    found = null;
+    find('.telling').textContent = text;
+    openSecond(false);
   }
 
-  async function save() {
+  // Nothing may be awaited before the file is handed over, or an iPhone refuses.
+  async function hand() {
     const [land, made] = [vault.land(), clock.today()];
     const file = new File([pack(land, { made, test })], `Wildstep ${test ? 'test ' : ''}${made}.txt`, { type: 'text/plain' });
-    const how = await handOver(file);
-    if (how === 'cancelled') return show('No backup was made.');
+    if (await handOver(file) === 'cancelled') return;
     vault.noteBackup(made);
     protect();
-    return show(how === 'shared' ? 'Done. Check that the file is where you wanted it.'
-      : `Saved as "${file.name}". You will find it where your browser keeps downloads.`);
+    closeSecond();
+    show();
+    tick(save);
   }
 
-  function askFirst(lines, yes, run) {
-    find('.yes').textContent = yes;
-    find('.question').textContent = lines.filter(Boolean).join('\n');
-    answer = run;
-    menu.hidden = true;
-    find('.close').hidden = true;
-    ask.hidden = false;
-    status.textContent = '';
-    find('.no').focus();
+  const describe = (title, land) => {
+    const { active, steps, last } = factsOf(land);
+    write(find(`.${title.toLowerCase()} .what`), ['time', count(active, 'day')], ' active, ', ['steps', count(steps, 'step')], '.');
+    write(find(`.${title.toLowerCase()} .last-day`), ...(last ? ['Last updated on ', ['time', inWords(last)], '.'] : []));
+  };
+  const VERDICTS = {
+    older: ['This backup is ', ['time', 'older'], ' than your current land.'],
+    newer: ['This backup is ', ['time', 'newer'], ' than your current land.'],
+    same: ['This backup ', ['time', 'matches'], ' your current land.'],
+    level: ['This backup and your current land were ', ['time', 'last updated on the same day'], '.'],
+  };
+
+  // The page starts again with the other land.
+  function replace() {
+    try {
+      vault.open(found);
+      location.reload();
+    } catch (error) {
+      console.error(error);
+      tell('There was no room to do this safely, so your land has not changed.');
+    }
   }
 
   async function open(file) {
     if (!file || isBusy()) return;
-    if (!dialog.open) dialog.showModal();
-    show();
+    menu.open('backup');
     try {
-      const found = unpack(await file.text(), { today: clock.today(), test });
-      const run = () => { vault.open(found); startAgain(`Opened the backup of ${inWords(found.made)}.`); };
+      const backup = unpack(await file.text(), { today: clock.today(), test });
+      found = backup;
       const now = vault.land();
-      if (now && !now.entries.length) return run(); // nothing to lose
-      const older = now && now.seed === found.save.seed && found.save.entries.length < now.entries.length;
-      return askFirst([
-        `This backup: ${sumUp(found.save)}.`,
-        now ? `Your land now: ${sumUp(now)}.` : 'Your land now cannot be read.',
-        older && 'The backup is older than your land now.',
-        'Replace your land with the backup?',
-      ], 'Yes, replace it', run);
+      if (now && !now.entries.length) { replace(); return; } // nothing to lose
+      describe('Backup', found.save);
+      if (now) describe('Current', now);
+      else {
+        find('.current .what').textContent = 'This land cannot be read.';
+        find('.current .last-day').textContent = '';
+      }
+      find('.verdict').hidden = !now;
+      if (now) write(find('.verdict'), ...VERDICTS[compareLands(found.save, now)]);
+      openSecond(true);
     } catch (error) {
       if (!error.forUser) console.error(error);
-      return show(error.forUser ? error.message : 'The backup could not be opened. Your land has not changed.');
+      tell(error.forUser ? error.message : 'The backup could not be opened. Your land has not changed.');
     }
   }
 
-  dialog.addEventListener('opening', () => show());
-  find('.save').addEventListener('click', () => save().catch((error) => {
+  panel.addEventListener('opening', () => { closeSecond(); show(); });
+  panel.addEventListener('closing', closeSecond);
+  save.addEventListener('click', () => hand().catch((error) => {
     console.error(error);
-    show('The backup could not be made. Your land has not changed.');
+    tell('The backup could not be made. Your land has not changed.');
   }));
   find('.open').addEventListener('click', () => picker.click());
   picker.addEventListener('change', () => {
@@ -98,20 +125,8 @@ export function setUpBackup({ name, dayName, clock, test, isBusy }) {
     open(file);
     picker.value = ''; // so the same file can be chosen again
   });
-  find('.back').addEventListener('click', () => {
-    const now = vault.land();
-    askFirst([`The other land: ${sumUp(vault.before())}.`, now && `Your land now: ${sumUp(now)}.`, 'Go back to the other land?'], 'Yes, go back', () => {
-      vault.goBack();
-      startAgain('You are back at your other land.');
-    });
-  });
-  find('.yes').addEventListener('click', () => {
-    try { answer(); } catch (error) {
-      console.error(error);
-      show('There was no room to do this safely, so your land has not changed.');
-    }
-  });
-  find('.no').addEventListener('click', () => show('Nothing has changed.'));
+  find('.yes').addEventListener('click', () => { if (found) replace(); });
+  find('.no').addEventListener('click', closeSecond);
 
   // On a computer the file can be dropped anywhere on the window.
   const brings = (event) => event.dataTransfer?.types.includes('Files');
@@ -119,18 +134,10 @@ export function setUpBackup({ name, dayName, clock, test, isBusy }) {
   window.addEventListener('drop', (event) => {
     if (!brings(event)) return;
     event.preventDefault();
-    open(event.dataTransfer.files[0]);
+    if (!document.querySelector('dialog[open]')) open(event.dataTransfer.files[0]);
   });
 
-  if (matchMedia('(display-mode: standalone)').matches) protect();
+  if (runsAsApp()) protect();
 
-  return {
-    remind,
-    // What the last page wanted to say, once.
-    news() {
-      const text = sessionStorage.getItem(NEWS) ?? '';
-      sessionStorage.removeItem(NEWS);
-      return text;
-    },
-  };
+  return { remind };
 }

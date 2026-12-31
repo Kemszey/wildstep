@@ -1,11 +1,32 @@
-// Where the sun is over Norrköping, from the date and time.
+// Where the sun is, from the date and time: the daylight of Norrköping, on the clock of the device.
+// So a sunrise at 6:45 there is at 6:45 everywhere, also for someone who lives in Canada.
 import { SKY } from './settings.js';
 
 const RAD = Math.PI / 180;
 
-// `height` is in degrees above the horizon (below zero is night).
+const MINUTE = 60000;
+
+// How many minutes the clocks of a place are behind UTC, counted as getTimezoneOffset does.
+export function offsetIn(timeZone) {
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+  return (date) => {
+    const parts = clock.formatToParts(date);
+    const [year, month, day, hour, minute] = ['year', 'month', 'day', 'hour', 'minute'].map((type) => Number(parts.find((part) => part.type === type).value));
+    return Math.round((Math.floor(date.getTime() / MINUTE) * MINUTE - Date.UTC(year, month - 1, day, hour, minute)) / MINUTE);
+  };
+}
+
+// The moment at which the clocks in Norrköping show what the device's clock shows now. Not every place
+// has summer time (British Columbia does not change its clocks), so only the clocks themselves count.
+const inSweden = offsetIn('Europe/Stockholm');
+function sameTimeInSweden(date, offsetOf) {
+  const shown = date.getTime() - offsetOf(date) * MINUTE;
+  return new Date(shown + inSweden(new Date(shown - 60 * MINUTE)) * MINUTE);
+}
+// `offsetOf` tells how far the device's clock is from UTC. `height` is in degrees above the horizon (below zero is night).
 // `turn` is the direction in radians: 0 is south, and it grows towards west.
-export function sunAt(date) {
+export function sunAt(here, offsetOf = (day) => day.getTimezoneOffset()) {
+  const date = sameTimeInSweden(here, offsetOf);
   const yearStart = Date.UTC(date.getUTCFullYear(), 0, 0);
   const dayOfYear = (date.getTime() - yearStart) / 86400000;
   const tilt = 23.44 * RAD * Math.sin((2 * Math.PI * (284 + dayOfYear)) / 365);

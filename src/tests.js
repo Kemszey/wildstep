@@ -3,15 +3,20 @@ import {
   addAnomaly, addDays, advanceTo, clearedToday, enterSteps, isLost, isLocked, isUnusuallyHigh, landToday, newSave, parseSteps, pausesOn, pauseToday, usualSteps,
 } from './rules.js';
 import { createStore } from './save.js';
-import { monthOf, PLACES, placesAround, shiftMonth, sumUpJournal } from './journal.js';
-import { createVault, isDue, pack, sumUp, unpack } from './backup.js';
+import { isRecord, sumUp, todayOf } from './statistics.js';
+import { timeline } from './mood.js';
+import { MOOD_LINES, MOOD_WORDS } from './narrator.js';
+import { daysTo, LANDMARKS, landmarksOf } from './landmarks.js';
+import { compareLands, createVault, factsOf, isDue, pack, unpack } from './backup.js';
+import * as POPUPS from './popups.js';
 import { realDay } from './clock.js';
-import { adviceFor, DEVICES, GUIDES, lookAt } from './install.js';
+import { lookAt, recommendationFor, reminderFor } from './install.js';
 import { findLakes, createWorld, tileKey } from './world.js';
 import { chancesIn, natureOf } from './nature.js';
 import { createLandscape } from './landscape.js';
-import { daylight, sunAt } from './sun.js';
-import { ANOMALIES, BLOOMS, BOATS, COLOURS, CROP_NAMES, GROWTH, HOUSES, NATURE, PALETTES, SEA, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS } from './settings.js';
+import { daylight, offsetIn, sunAt } from './sun.js';
+import { countdownAt } from './countdown.js';
+import { ANOMALIES, BLOOMS, BOATS, COLOURS, COUNTDOWN, CROP_NAMES, GROWTH, HOUSES, NATURE, PALETTES, SEA, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS } from './settings.js';
 import { createMaterials, drawStones } from './materials.js';
 import { planFade } from './fading.js';
 import { CITY, findTowns, SHAPES } from './towns.js';
@@ -74,7 +79,7 @@ test('Usual is the average of the entries before today', () => {
 });
 
 test('Usual looks at the last 14 entries only', () => {
-  same(usualSteps(walk([10000, ...Array(14).fill(5000)]), day(15)), 5000);
+  same(usualSteps(walk([10000, ...Array(15).fill(5000)]), day(16)), 5000);
 });
 
 test('Usual is never below 2,000', () => {
@@ -348,7 +353,7 @@ test('Opening a backup keeps the land from before, and going back returns it', (
   same(storage.items.other, 'untouched');
   storage.items.a = JSON.stringify(newSave(9));
   same(vault.lastBackup(), null, 'another land has no backup yet');
-  same(sumUp(mine).startsWith('2 days walked'), true, sumUp(mine));
+  same(factsOf(mine).active, 2);
 });
 
 test('A new backup is due after two weeks, but only if there is something new', () => {
@@ -360,16 +365,69 @@ test('A new backup is due after two weeks, but only if there is something new', 
   same(isDue(save, day(40), day(12)), false, 'a clock that was wrong');
 });
 
-test('The journal adds up steps, distance, best day, streaks and weeks', () => {
-  same(sumUpJournal(newSave(1), day(0)), null, 'nothing yet');
+test('The statistics add up steps, days and streaks', () => {
+  same(sumUp(newSave(1), day(0)), null, 'nothing yet');
   let save = walk([4000, 6000, 8000]);
-  same(sumUpJournal(save, day(2)).weekly, null, 'too early for a week');
   save = walk([5000, 5000, 5000, 5000], save, 5); // days 3 and 4 are missed
-  save = enterSteps(save, day(9), 100); // too few to count, but they were walked
-  const sums = sumUpJournal(save, day(9));
-  same([sums.first, sums.steps, sums.walked, sums.longest, sums.best.date], [day(0), 38100, 7, 4, day(2)]);
-  same([sums.km, sums.weekly], [28.575, 26670]);
-  same(sumUpJournal(save, day(10)).weekly, 26670, 'today does not count before its steps are in');
+  save = enterSteps(save, day(9), 100); // too few to count, but they are in the totals
+  const sums = sumUp(save, day(9));
+  same([sums.first, sums.steps, sums.km, sums.highest], [day(0), 38100, 28.575, 8000]);
+  same([sums.active, sums.neglected, sums.paused, sums.left], [7, 2, 0, 30]);
+  same([sums.streak, sums.longest], [4, 4], 'today is not over yet');
+  same([sums.beaten, sums.away, sumUp(save, day(12)).away], [2, 0, 3], 'records beaten, and neglect in a row');
+  const later = sumUp(save, day(10));
+  same([later.streak, later.neglected], [0, 3], 'a day too small breaks a streak');
+  same(sumUp(walk([5000, 5000]), day(2)).streak, 2, 'today does not count before its steps are in');
+});
+
+test('The timeline compares each day with the day before', () => {
+  let save = walk([5000, 6000, 4000]);
+  save = pauseDays(save, 3, 2);
+  save = enterSteps(save, day(5), 3000); // after a rest any steps are more
+  save = enterSteps(save, day(7), 100); // day 6 is missed, day 7 is too small
+  const moods = timeline(save, day(7));
+  same(moods.map(({ look }) => look), [...Array(7).fill('none'), 'more', 'more', 'less', 'rest', 'rest', 'more', 'neglect', 'more']);
+  same(moods.map(({ few }) => few).lastIndexOf(true), 14, 'too few steps');
+  same(MOOD_LINES.few.includes(moods[14].line), true);
+  same([moods[0].word, moods[0].line], ['Unplugged', 'Offline.']);
+  same(timeline(save, day(8)).at(-1), moods.at(-1), 'today is not there before its steps are');
+  same(timeline(newSave(1), day(0)), []);
+  same(timeline(walk([5000]), day(0)).length, 15, 'the first day');
+});
+
+test('Each day keeps its line, and all lines come before one returns', () => {
+  const save = walk(Array.from({ length: 60 }, (_, i) => 5000 + i));
+  const lines = Array.from({ length: 4 }, (_, i) => timeline(save, day(14 + 15 * i))).flat();
+  same(new Set(lines.slice(0, 20).map(({ line }) => line)).size, 20);
+  same(new Set(lines.slice(20, 40).map(({ line }) => line)).size, 20);
+  same(lines.some(({ line }, i) => line === lines[i - 1]?.line), false, 'never twice in a row');
+  same(timeline(save, day(20)).slice(0, 5), timeline(save, day(16)).slice(4, 9), 'the same a few days later');
+  // No word belongs to two moods.
+  const words = Object.values(MOOD_WORDS).flat(2);
+  same(new Set(words).size, words.length);
+  same(Object.entries(MOOD_LINES).map(([, list]) => list.length), [20, 20, 20, 20, 4]);
+  // The longer it lasts, the stronger the word.
+  same(timeline(walk([5000]), day(20)).map(({ strength }) => strength), [0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+});
+
+test('The bar of today follows the rules', () => {
+  const save = walk(Array(15).fill(10000));
+  const at = (steps) => todayOf(enterSteps(save, day(15), steps), day(15));
+  same([at(800).needed, at(800).average, at(800).counts, at(800).fills], [3000, 10000, false, [800 / 3000, 0]]);
+  same([at(2999).counts, at(3000).counts, at(3000).fills], [false, true, [1, 0]]);
+  same([at(6500).fills, at(6500).beaten], [[1, 0.5], false]);
+  same([at(10000).beaten, at(12000).fills], [true, [1, 1]]);
+  same(todayOf(newSave(1), day(0)).first, true);
+  same([todayOf(walk([200]), day(0)).counts, todayOf(walk([200]), day(0)).average], [true, null], 'the first day always counts');
+  same(todayOf(pauseToday(save, day(15)), day(15)).rested, true);
+});
+test('Older and newer backups are told apart', () => {
+  const now = walk([5000, 6000, 7000]);
+  same(compareLands(now, now), 'same');
+  same(compareLands(walk([5000, 6000]), now), 'older');
+  same(compareLands(walk([5000, 6000, 7000, 100]), now), 'newer');
+  same(compareLands(walk([5000, 6000, 500]), now), 'older', 'from earlier on the same day');
+  same(compareLands(walk([5000, 6000, 7000], newSave(2)), now), 'level', 'another land');
 });
 
 // Pauses these days, one after another.
@@ -415,40 +473,60 @@ test('There are 30 pause days a year, counted from the first day', () => {
   same(pausesOn(pauseToday(spent, day(365)), day(365)).left, 29);
 });
 
-test('A pause does not break a streak or lower the weekly average', () => {
+test('A pause does not break a streak or lower an average', () => {
   let save = pauseDays(walk([7000, 7000, 7000, 7000]), 4, 3);
   save = walk([7000, 7000, 7000], save, 7);
-  const sums = sumUpJournal(save, day(9));
-  same([sums.longest, sums.weekly, sums.steps, sums.walked], [7, 49000, 49000, 7]);
-  same(sumUpJournal(walk([7000], pauseDays(walk([7000]), 2, 1), 3), day(3)).longest, 1, 'a missed day before it still breaks one');
-  const { days } = monthOf(save, '2027-01', day(12));
-  same(days.slice(3, 11).map(({ paused, missed, level }) => [paused, missed, level]),
-    [[false, false, 3], ...Array(3).fill([true, false, 0]), ...Array(3).fill([false, false, 3]), [false, true, 0]].map(([p, m, l]) => [p, m, l === 3 ? days[0].level : l]));
+  const sums = sumUp(save, day(9));
+  same([sums.longest, sums.streak, todayOf(save, day(10)).average, sums.active, sums.neglected], [7, 7, 7000, 7, 0]);
+  same([sums.paused, sums.left], [3, 27]);
+  same(sumUp(walk([7000], pauseDays(walk([7000]), 2, 1), 3), day(3)).longest, 1, 'a missed day before it still breaks one');
+  same(sumUp(pauseDays(walk([7000, 7000]), 2, 2), day(4)).streak, 2, 'still going after a pause');
   same(isDue(pauseDays(walk([5000]), 1, 20), day(0), day(20)), false, 'pauses alone need no backup');
 });
 
-test('The calendar starts on Monday and shades every day', () => {
-  const save = [['2026-12-24', 6000], ['2026-12-25', 12000], ['2026-12-27', 100]].reduce((land, [date, steps]) => enterSteps(land, date, steps), newSave(1));
-  const { blanks, days } = monthOf(save, '2026-12', '2026-12-28');
-  same([blanks, days.length], [1, 31], 'December 2026 starts on a Tuesday');
-  same(days.slice(22).map(({ level }) => level), [0, 2, 4, 0, 1, 0, 0, 0, 0]);
-  same(days.filter(({ missed }) => missed).map(({ date }) => date), ['2026-12-26']);
-  same([monthOf(save, '2027-02', '2027-03-01').blanks, monthOf(save, '2028-02', '2028-03-01').days.length], [0, 29]);
-  same([shiftMonth('2026-12', 1), shiftMonth('2026-01', -1)], ['2027-01', '2025-12']);
+test('Landmarks are reached one by one, and the bar starts again at each', () => {
+  const list = [{ km: 3, name: 'Pond' }, { km: 6, name: 'Hill' }, { km: 12, name: 'Moonbase' }];
+  const at = (steps) => landmarksOf(walk(steps), day(9), list);
+  same(landmarksOf(newSave(1), day(0), list), { reached: [], current: list[0], left: 3, toGo: 3, share: 0 });
+  same([at([2000]).share, at([2000]).toGo], [0.5, 1.5], 'half way');
+  const next = at([2000, 2000, 6000]); // 7.5 km
+  same([next.reached.map(({ name, date }) => [name, date]), next.current.name, next.left], [[['Pond', day(1)], ['Hill', day(2)]], 'Moonbase', 1]);
+  same([next.share, next.toGo], [0.25, 4.5]);
+  same([at([20000]).current, at([20000]).share, at([20000]).reached.length], [null, 1, 3], 'all in one day');
+  same([daysTo(7.5, 5000), daysTo(0.1, 5000), daysTo(5, null)], [2, 1, null], 'no average on day one');
 });
 
-test('Distances are compared with real places, from near to far', () => {
-  const kmTo = (town) => PLACES.find(({ text }) => text.endsWith('to ' + town)).km;
-  // Known distances in a straight line, give or take.
-  for (const [town, km, give] of [['Stockholm', 135, 10], ['Oslo', 340, 20], ['Berlin', 695, 20], ['London', 1300, 40], ['Sydney', 15600, 200]]) {
-    same(Math.abs(kmTo(town) - km) < give, true, town + ': ' + kmTo(town));
+test('Every landmark has a name and a text, from near to far, and none says "walk"', () => {
+  same(LANDMARKS.length, 65);
+  LANDMARKS.forEach(({ km, name, text }, i) => {
+    same(km > (LANDMARKS[i - 1]?.km ?? 0) && name.length > 3 && text.length > 20 && text.length < 110, true, `number ${i + 1}`);
+    same(/walk|you've|you did/i.test(name + text), false, `words of number ${i + 1}`);
+  });
+});
+
+test('A record is more steps than on any day before, and the first day is none', () => {
+  same(isRecord(walk([5000]), day(0)), false, 'the first day');
+  same([7000, 7001].map((steps) => isRecord(walk([5000, 7000, steps]), day(2))), [false, true], 'as many is not more');
+  same(isRecord(walk([5000, 7000]), day(2)), false, 'nothing banked today');
+  same(sumUp(walk([5000, 7000, 7001]), day(2)).beaten, 2, 'as in Records');
+});
+
+test('Every pop-up tells a fact, and only offers what is possible', () => {
+  const factOf = ({ fact }) => fact.flatMap((piece) => (typeof piece === 'string' ? piece : piece[1])).join('');
+  const date = '1 May 2027';
+  const all = [
+    POPUPS.banked(6200), POPUPS.newRecord(9000), POPUPS.resting(3), POPUPS.tooLow(true), POPUPS.landmark(LANDMARKS[0]), POPUPS.holdOn(50000),
+    POPUPS.noRestLeft(date), POPUPS.notYet(), POPUPS.invalid(200000), POPUPS.newDay(), POPUPS.failed('It broke.'), POPUPS.alreadyLocked(),
+  ];
+  for (const message of all) {
+    same([factOf(message).endsWith('.'), /  |undefined|\bwalk/i.test(factOf(message) + (message.voice ?? ''))], [true, false], message.title);
   }
-  same(placesAround(0.1).passed, null);
-  same(placesAround(1).passed.text, 'the height of the Eiffel Tower');
-  same(placesAround(500000).next, null);
-  PLACES.slice(1).forEach((place, i) => same(place.km > PLACES[i].km, true, place.text));
+  same(factOf({ fact: POPUPS.landmark({ name: 'Pond', km: 3.04, text: 'Small.' }).name }), 'Pond at 3 km.');
+  same(factOf(POPUPS.banked(1)), '1 step banked. You can update them until 23:59.');
+  same(factOf(POPUPS.resting(1)), 'Nothing lost, nothing gained. 1 rest day left. You can still bank steps today.');
+  same([true, false].map((canRest) => factOf(POPUPS.tooLow(canRest)).split('missed. ')[1]), ['Add more or rest before 23:59.', 'Add more before 23:59.']);
+  same(factOf(POPUPS.noRestLeft(date)), `You have 0 rest days left. New ones arrive on ${date}.`);
 });
-
 test('A full browser store changes nothing', () => {
   const storage = pretendStorage({ a: JSON.stringify(walk([5000])) });
   const was = storage.items.a;
@@ -1451,8 +1529,28 @@ test('After a year each lean gives a very different land, in every stage', () =>
   same(seen.mountains.highest > 3, true, 'high mountains');
 });
 
+test('The sun follows the clock of the device, also in Canada', () => {
+  const sweden = offsetIn('Europe/Stockholm');
+  const places = ['America/Toronto', 'America/Vancouver', 'America/St_Johns'].map((name) => [name, offsetIn(name)]);
+  // Also days on which only one of them has summer time.
+  for (const day of ['2027-01-15', '2027-03-05', '2027-03-20', '2027-06-21', '2027-11-03', '2027-12-21']) for (let hour = 0; hour < 24; hour += 3) {
+    const wall = Date.parse(`${day}T${String(hour).padStart(2, '0')}:00:00Z`);
+    const heightIn = (offsetOf) => {
+      const rough = new Date(wall + offsetOf(new Date(wall)) * 60000);
+      return sunAt(rough, offsetOf).height;
+    };
+    for (const [name, offsetOf] of places) {
+      const difference = Math.abs(heightIn(offsetOf) - heightIn(sweden));
+      if (difference > 0.5) throw new Error(`${name}, ${day} at ${hour}: ${difference} degrees apart`);
+    }
+  }
+  const afternoon = new Date('2027-03-05T18:00:00Z'); // 13:00 in Toronto, 19:00 in Sweden
+  same([daylight(sunAt(afternoon, places[0][1]).height), daylight(sunAt(afternoon, sweden).height)], [1, 0], 'day in Toronto, night in Sweden');
+});
+
 test('The sun follows Norrköping: long summer days, short winter ones', () => {
-  const at = (text) => sunAt(new Date(text)).height;
+  const sweden = offsetIn('Europe/Stockholm');
+  const at = (text) => sunAt(new Date(text), sweden).height;
   const near = (actual, expected, what) => {
     if (Math.abs(actual - expected) > 1.5) throw new Error(`${what}: expected about ${expected}, got ${actual}`);
   };
@@ -1564,38 +1662,41 @@ test('Each sample walker lives a believable year, the same one every time', () =
   same(live('patchy', 60).save, live('patchy', 60).save, 'repeatable');
 });
 
-test('The install guide knows each device and browser', () => {
+test('The app knows each device, and where an installed app begins with a land of its own', () => {
   const safari = 'Version/26.0 Mobile/15E148 Safari/604.1';
   const phone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
   const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
   const kit = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0';
-  for (const [agent, touches, device, guide, fits] of [
-    [`${phone} ${safari}`, 5, 'iphone', 'iphone', true],
-    [`${phone} CriOS/143.0 Mobile/15E148 Safari/604.1`, 5, 'iphone', 'iphone', false],
-    [`${phone} Mobile/15E148 [FBAN/FBIOS]`, 5, 'iphone', 'iphone', false],
-    [`${mac} AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15`, 5, 'iphone', 'iphone', true], // an iPad
-    [`${mac} AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15`, 0, 'mac', 'mac', true],
-    [`${mac} ${kit} Safari/537.36`, 0, 'mac', 'chrome', true],
-    [`${mac} Gecko/20100101 Firefox/146.0`, 0, 'mac', 'mac', false],
-    [`Mozilla/5.0 (Linux; Android 10; K) ${kit} Mobile Safari/537.36`, 5, 'android', 'android', true],
-    [`Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36`, 5, 'android', 'android', false],
-    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${kit} Safari/537.36`, 0, 'windows', 'chrome', true],
-    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${kit} Safari/537.36 Edg/143.0.0.0`, 10, 'windows', 'edge', true],
-    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0', 0, 'windows', 'edge', false],
-  ]) same(lookAt(agent, touches), { device, guide, fits }, agent);
+  for (const [agent, touches, device, apart] of [
+    [`${phone} ${safari}`, 5, 'iphone', true],
+    [`${phone} CriOS/143.0 Mobile/15E148 Safari/604.1`, 5, 'iphone', true],
+    [`${phone} Mobile/15E148 [FBAN/FBIOS]`, 5, 'iphone', true],
+    [`${mac} AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15`, 5, 'iphone', true], // an iPad
+    [`${mac} AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15`, 0, 'mac', true],
+    [`${mac} ${kit} Safari/537.36`, 0, 'mac', false],
+    [`${mac} Gecko/20100101 Firefox/146.0`, 0, 'mac', true],
+    [`Mozilla/5.0 (Linux; Android 10; K) ${kit} Mobile Safari/537.36`, 5, 'android', false],
+    [`Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36`, 5, 'android', false],
+    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${kit} Safari/537.36`, 0, 'windows', false],
+    [`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${kit} Safari/537.36 Edg/143.0.0.0`, 10, 'windows', false],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0', 0, 'windows', false],
+  ]) same(lookAt(agent, touches), { device, apart }, agent);
 });
 
-test('The install guide warns where the app begins with a land of its own', () => {
-  const advice = (guide, device, hasLand, fits = true) => adviceFor({ device, here: { device, guide, fits }, hasLand, address: 'x.y' });
-  for (const device of ['iphone', 'mac']) {
-    same(/before you type/.test(advice(device, device, false)), true, `${device}, new`);
-    same(/backup/.test(advice(device, device, true)), true, `${device}, with a land`);
+test('Each device gets its own words about installing', () => {
+  const said = (pieces) => pieces.map((piece) => (typeof piece === 'string' ? piece : piece[1])).join('');
+  for (const [device, apart, place] of [['iphone', true, 'Home Screen'], ['android', false, 'Home Screen'], ['windows', false, 'Taskbar'], ['mac', true, 'Dock'], ['mac', false, 'Dock']]) {
+    const text = said(recommendationFor({ device, apart }));
+    same([text.includes(place), /Share button/.test(text)], [true, apart], `${device}: ${text}`);
+    same(said(reminderFor({ device })).includes(place), true, `${device}, reminder`);
   }
-  for (const [guide, device] of [['android', 'android'], ['edge', 'windows'], ['chrome', 'mac']]) {
-    same(/by itself/.test(advice(guide, device, true)), true, guide);
-    same(/First open x\.y in .*backup/.test(advice(guide, device, true, false)), true, `${guide}, other browser`);
-  }
-  for (const guide of Object.values(DEVICES)) same(GUIDES[guide].steps.length >= 3, true, guide);
+});
+
+test('The countdown runs to 23:59 and turns from cream to amber', () => {
+  const at = (hours, minutes) => countdownAt(new Date(2026, 5, 1, hours, minutes));
+  same(at(0, 0), { text: '23:59', colour: COUNTDOWN.from }, 'midnight');
+  same(at(16, 8).text, '07:51', 'afternoon');
+  same(at(23, 59), { text: '00:00', colour: COUNTDOWN.to }, 'the last minute');
 });
 
 const list = document.getElementById('results');

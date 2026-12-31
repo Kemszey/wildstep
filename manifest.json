@@ -2,7 +2,7 @@
   "id": "/wildstep/",
   "name": "Wildstep",
   "short_name": "Wildstep",
-  "description": "Walk, type in your steps, and watch your land grow.",
+  "description": "Bank your steps, and watch your land grow.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

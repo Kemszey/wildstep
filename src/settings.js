@@ -1,7 +1,7 @@
 // Every value we may want to tune lives here.
 
 export const STEPS = {
-  usualEntries: 14,        // "usual" is the average of this many entries that count
+  usualEntries: 15,        // "usual" is the average of this many entries that count
   usualMinimum: 2000,
   smallShare: 0.3,         // below this share of usual, an entry does not count
   highShare: 3,            // above this many times usual, ask "is this right?"
@@ -391,6 +391,13 @@ export const LAND = {
   waterLevel: -0.13,
 };
 
+// The clock at the top goes from warm cream just after midnight to amber when the day locks.
+export const COUNTDOWN = { from: [216, 200, 184], to: [245, 185, 113] };
+
+export const POPUP = {
+  fadeSeconds: 0.25,   // as long as `leaving` in style.css
+};
+
 // How many pictures a second are drawn. Fewer keep phones cool and save their battery.
 export const PACE = {
   lively: 60,         // while the map is moved, or something grows, fades or recovers
@@ -517,8 +524,14 @@ export const HOUSES = {
 // of that age has none, but only if something was walked since.
 export const BACKUP = { remindAfter: 14 };
 
-// The journal. `shades`: a day gets one shade brighter at each of these shares of your average day.
-export const JOURNAL = { metresPerStep: 0.75, shades: [0.75, 1.1, 1.5] };
+export const STATISTICS = { metresPerStep: 0.75 };
+
+// The timeline. The words get stronger from these differences with the day before (0.15 is 15%), and
+// from this many days of rest in a row. For neglect they follow the stages of DECAY.
+export const MOOD = { days: 15, changes: [0.15, 0.4], restDays: [2, 4] };
+
+// How the bar of today fills up, in seconds: each icon, and both stretches if they get full.
+export const TODAY = { icon: 0.6, stretches: [1.6, 2.2] };
 
 // Photos. `longest` is in dots along the longer side, `margin` the dark edge around the whole land.
 export const PHOTO = { longest: 2560, margin: 0.06, quality: 0.92 };
