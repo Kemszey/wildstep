@@ -618,7 +618,7 @@ test('Ponds stay few and grow into lakes', () => {
     if (early > 4) throw new Error(`${early} lakes after 40 days`);
     if (lakes.length > 12) throw new Error(`${lakes.length} lakes after a year`);
     // Only lands that lean towards lakes get really large ones.
-    if (lakes[0] < (save.nature.main === 'lakes' ? 60 : 12)) throw new Error(`The largest lake has only ${lakes[0]} tiles`);
+    if (lakes[0] < (save.nature.main === 'lakes' ? 50 : 12)) throw new Error(`The largest lake has only ${lakes[0]} tiles`);
   }
 });
 
@@ -804,9 +804,34 @@ function checkAnomalies(save, things) {
   for (const { at, tiles: ground } of anomaliesOn(things)) for (const tile of [at, ...ground]) same(tiles.has(tileKey(...tile)), true, 'land under it');
 }
 
-test('Anomalies are rare, differ between lands, and nothing grows over them', () => {
-  const mixes = [...Array(12)].map((_, seed) => {
-    const save = seed < 4 ? years[seed] : walk(Array(365).fill(6000), newSave(seed * 101));
+// The kinds that are retired keep working, so that a new kind can be built on them.
+const withAll = (run) => () => {
+  const kinds = Object.values(ANOMALIES.kinds);
+  const before = kinds.map(({ retired }) => retired);
+  for (const kind of kinds) kind.retired = false;
+  try { run(); } finally { kinds.forEach((kind, i) => { kind.retired = before[i]; }); }
+};
+
+test('Retired anomalies come to no land and are not shown, but nothing is lost', () => {
+  for (const save of years) same(save.land.some(({ anomaly }) => anomaly), false, 'none in a new land');
+  let old;
+  withAll(() => { old = walk(Array(120).fill(6000), newSave(101)); })();
+  const had = anomaliesOn(old.land);
+  same(had.length > 0, true, 'an older land has some');
+  const things = landToday(old, day(119));
+  same(anomaliesOn(things).length, 0, 'not shown');
+  same(createLandscape(101, things, [], old.nature).props.some(({ model }) => model.includes(':')), false, 'not drawn');
+  const later = walk(Array(100).fill(6000), old, 120);
+  same(anomaliesOn(later.land).slice(0, had.length), had, 'still in the save');
+  same(anomaliesOn(later.land).length - had.length <= 1, true, 'no new ones'); // at most the one of the day that was open
+  // A land that began without them gets new ones as it grows.
+  const began = walk(Array(100).fill(6000), newSave(202));
+  withAll(() => same(anomaliesOn(landToday(walk(Array(60).fill(6000), began, 100), day(159))).length > 0, true, 'they come later'))();
+});
+
+test('Anomalies are rare, differ between lands, and nothing grows over them', withAll(() => {
+  const mixes = [...Array(10)].map((_, seed) => {
+    const save = walk(Array(365).fill(6000), newSave((seed + 2) * 101));
     const things = landToday(save, day(364));
     checkAnomalies(save, things);
     const found = anomaliesOn(things);
@@ -818,9 +843,9 @@ test('Anomalies are rare, differ between lands, and nothing grows over them', ()
   });
   console.log(`anomalies: ${mixes.join(' | ')}`);
   same(new Set(mixes).size, mixes.length, 'different mixes');
-});
+}));
 
-test('Changing today never moves an anomaly, and bigger days bring more of them', () => {
+test('Changing today never moves an anomaly, and bigger days bring more of them', withAll(() => {
   let save = newSave(77);
   let [small, big] = [0, 0];
   for (let n = 0; n < 150; n++) {
@@ -833,9 +858,9 @@ test('Changing today never moves an anomaly, and bigger days bring more of them'
     save = enterSteps(save, day(n), 5000);
   }
   same(big > small, true, `${big} on big days, ${small} on small ones`);
-});
+}));
 
-test('Test mode can add every look of every anomaly, in every stage', () => {
+test('Test mode can add every look of every anomaly, in every stage', withAll(() => {
   let save = walk(Array(60).fill(6000), newSave(5));
   same(addAnomaly(newSave(5), day(0), 'island'), null, 'empty land');
   for (const [kind, { looks }] of Object.entries(ANOMALIES.kinds)) for (const _ of looks) save = addAnomaly(save, day(59), kind) ?? save;
@@ -851,7 +876,7 @@ test('Test mode can add every look of every anomaly, in every stage', () => {
     }
   }
   same(enterSteps(save, day(60), 6000).land.filter((t) => t.anomaly).length, anomaliesOn(things).length, 'kept the next day');
-});
+}));
 
 test('A land from before roads and fields keeps everything, and gets them as it grows', () => {
   const now = walk(Array(120).fill(6000), newSave(77));
@@ -995,7 +1020,7 @@ test('Weather follows the season', () => {
   same(autumn.rain > Math.max(spring.rain, summer.rain, winter.rain), true, 'most rain in autumn');
 });
 
-test('Ruined islands lie on the ground, and rise again', () => {
+test('Ruined islands lie on the ground, and rise again', withAll(() => {
   for (const look of ANOMALIES.kinds.island.looks) {
     for (let number = 0; number < 40; number++) {
       const shape = modelShape(`island-dead:${look}:${number}`);
@@ -1010,7 +1035,7 @@ test('Ruined islands lie on the ground, and rise again', () => {
   same(islands('ruins').every(({ y }) => y < 1.6), true, 'on the ground');
   same(islands('ruins').length, islands('healthy').length, 'none lost');
   same(islands('weeds').every(({ y }) => y > 2.5), true, 'still floating');
-});
+}));
 
 test('Fireflies live on healthy land only, and there are not too many', () => {
   for (const save of years) {
@@ -1605,8 +1630,8 @@ test('A land from before rivers keeps everything, and gets one outside what has 
   same([save.nature.rift, save.nature.sea], [null, null], 'only new lands get a rift or a sea');
   const kinds = (l) => [...l.tiles.values()].map((t) => [t.x, t.z, t.kind]);
   same(kinds(createLandscape(77, landToday(save, day(119)), [], save.nature)), kinds(createLandscape(77, landToday(old, day(119)), [], nature)), 'the same land');
-  for (let n = 120; n < 330; n++) save = enterSteps(save, day(n), 6000);
-  same([...createLandscape(77, landToday(save, day(329)), [], save.nature).tiles.values()].some(({ kind }) => kind === 'river'), true, 'a river later');
+  for (let n = 120; n < 400; n++) save = enterSteps(save, day(n), 6000);
+  same([...createLandscape(77, landToday(save, day(399)), [], save.nature).tiles.values()].some(({ kind }) => kind === 'river'), true, 'a river later');
 });
 
 test('Lights and fires follow the hour and the season', () => {

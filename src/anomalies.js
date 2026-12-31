@@ -27,6 +27,8 @@ const SITES = {
   },
 };
 
+// Whether it is of a kind that is still in the game.
+export const isShown = (anomaly) => Boolean(anomaly) && !ANOMALIES.kinds[anomaly.kind]?.retired;
 export const anomaliesOn = (land) => land.flatMap(({ anomaly }) => (anomaly ? [anomaly] : []));
 
 // Finds a place for one anomaly, or gives null if there is no room.
@@ -64,7 +66,7 @@ export function placeAnomaly(seed, land, ground, day, kind, near, building, rive
 export function planAnomaly(seed, land, ground, day, { spots = [], raise = [], road = [], fields = [] }, river) {
   if (land.length < ANOMALIES.after) return null;
   const have = anomaliesOn(land);
-  const waited = land.length - 1 - land.findLastIndex((thing) => thing.anomaly);
+  const waited = land.length - 1 - land.findLastIndex((thing) => isShown(thing.anomaly));
   // The longer it has been, the likelier it gets, so nobody waits for ever.
   const rate = (Math.PI / 2) * (waited / ANOMALIES.daysBetween ** 2);
   const needs = (randomAt(seed, day, 0, 242) / rate) ** (1 / ANOMALIES.boldness);
@@ -72,7 +74,7 @@ export function planAnomaly(seed, land, ground, day, { spots = [], raise = [], r
 
   // Every land gets its own mix: chance decides, but kinds it lacks are likelier.
   const count = (kind) => have.filter((other) => other.kind === kind).length;
-  const kinds = Object.keys(ANOMALIES.kinds).filter((kind) => count(kind) < ANOMALIES.kinds[kind].most)
+  const kinds = Object.keys(ANOMALIES.kinds).filter((kind) => !ANOMALIES.kinds[kind].retired && count(kind) < ANOMALIES.kinds[kind].most)
     .map((kind, i) => [kind, randomAt(seed, day, i, 243) + count(kind) * 0.35]).sort((a, b) => a[1] - b[1]);
   for (const [kind] of kinds) {
     const found = placeAnomaly(seed, land, ground, day, kind, spots[0] ?? raise[0], [...spots, ...raise, ...road, ...fields], river);

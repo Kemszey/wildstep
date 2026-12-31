@@ -395,9 +395,11 @@ export const ANOMALIES = {
   daysBetween: 35,         // walking days between two of them, on average, with usual days
   boldness: 1.5,           // how much sooner bigger days bring one: 0 is not at all
   // `most` is for one land. New looks can be added at any time.
+  // `retired`: no land gets one any more, and those that are there stay in the save but are not shown.
+  // New kinds need a name of their own. Lands that began without any get them as they grow.
   kinds: {
-    island: { most: 4, looks: ['cottage', 'grove', 'falls', 'lighthouse', 'blossom'] },
-    stones: { most: 3, looks: ['ring', 'spiral', 'avenue', 'giants'] },
+    island: { retired: true, most: 4, looks: ['cottage', 'grove', 'falls', 'lighthouse', 'blossom'] },
+    stones: { retired: true, most: 3, looks: ['ring', 'spiral', 'avenue', 'giants'] },
   },
   // How high an island floats, as it is neglected. In ruins it has nearly come down.
   islandHeight: { healthy: 3.7, dim: 3.3, weeds: 2.6, ruins: 0 }, // in ruins it lies on the ground

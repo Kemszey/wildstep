@@ -1,6 +1,6 @@
 // Decides where roads and fields go. No drawing happens here.
 // Both come with a settlement's growth and are saved with it, so they never move.
-import { BRIDGES, GROWTH } from './settings.js';
+import { ANOMALIES, BRIDGES, GROWTH } from './settings.js';
 import { riverOf } from './rivers.js';
 import { findTowns } from './towns.js';
 import { landings, planHarbour } from './harbours.js';
@@ -298,13 +298,13 @@ function planRoads(seed, land, ground, day, building, river, harbour) {
   const atHome = ([x, z]) => SIDES.some(([dx, dz]) => homes.has(tileKey(x + dx, z + dz)));
   const places = land.flatMap(({ kind, spots, fields = [], anomaly, lighthouse }) => [
     ...(kind === 'farm' ? [{ first: spots[0], tiles: [spots[0], ...fields] }] : fields.length ? [{ first: fields[0], tiles: fields, beside: true }] : []),
-    ...(anomaly?.kind === 'stones' ? [{ first: anomaly.at, tiles: anomaly.tiles }] : []),
+    ...(anomaly?.kind === 'stones' && !ANOMALIES.kinds.stones.retired ? [{ first: anomaly.at, tiles: anomaly.tiles }] : []),
     ...(lighthouse ? [{ first: lighthouse.map(Math.round), tiles: tilesAround(lighthouse) }] : []),
   ]).filter(({ first, tiles, beside }) => randomAt(seed, ...first, 214) < share && !(beside && tiles.some(atHome)));
   const nextDoor = new Set(); // so near to a house that a lane would only be a crumb
   // Where many are waiting, as in a land from before there were lanes, more come at once.
   const most = perDay + Math.min(3, Math.floor(places.filter(({ tiles }) => !tiles.some(isReached)).length / 12));
-  for (let laid = 0, tries = 0; laid < most && tries < most + 6; tries++) {
+  for (let laid = 0, tries = 0; laid < most && tries < 60; tries++) { // many tries, or those next door use them all up
     const goals = new Map();
     for (const place of places) {
       const { first, tiles } = place;

@@ -14,7 +14,7 @@
 // Days are written as text, such as '2026-12-24'.
 import { DECAY, GROWTH, PAUSE, STEPS } from './settings.js';
 import { groundKeys, landUnder, placeGrowth, randomAt } from './world.js';
-import { anomaliesOn, placeAnomaly } from './anomalies.js';
+import { anomaliesOn, isShown, placeAnomaly } from './anomalies.js';
 import { chancesIn, natureOf, natureOn } from './nature.js';
 import { planRiver } from './rivers.js';
 import { courseOf } from './rift.js';
@@ -262,8 +262,9 @@ export function addAnomaly(save, today, kind) {
 // Everything that has grown, oldest first, and the stage each thing is in.
 export function landToday(save, today) {
   const { land } = stateToday(save, today);
-  return land.map((thing, i) => ({
+  return land.map(({ anomaly, ...thing }, i) => ({
     ...thing,
+    ...(isShown(anomaly) && { anomaly }), // retired kinds stay in the save, but are not shown
     stage: DECAY.stages[stageIndex(thing.neglect, i, land.length)]?.name ?? 'healthy',
   }));
 }

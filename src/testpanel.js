@@ -1,5 +1,5 @@
 // Test mode only: a pretend date and time, pretend walkers, and what the rules say in words.
-import { NATURE, PLAY, SEA, SEASONS, PLACES } from './settings.js';
+import { ANOMALIES, NATURE, PLAY, SEA, SEASONS, PLACES } from './settings.js';
 import { describe, natureOf } from './nature.js';
 import { addAnomaly, addDays, isLost, landToday, newSave, usualSteps } from './rules.js';
 import { realDay } from './clock.js';
@@ -85,7 +85,7 @@ export function setUpTestPanel({ store, clock }) {
         </div>
         <p class="lights" role="status"></p>
       </fieldset>
-      <fieldset>
+      <fieldset${Object.values(ANOMALIES.kinds).every(({ retired }) => retired) ? ' hidden' : ''}>
         <legend>Add something strange</legend>
         <div class="buttons">
           <button type="button" data-anomaly="island">Island</button>
