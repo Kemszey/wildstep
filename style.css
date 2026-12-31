@@ -1120,6 +1120,10 @@ dialog::backdrop {
   cursor: pointer;
 }
 
+#popup-fact {
+  white-space: pre-line; /* popups.js decides where some lines begin */
+}
+
 #popup h2 {
   display: flow-root;
   font-size: 21px;

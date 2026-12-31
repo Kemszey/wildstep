@@ -512,7 +512,7 @@ test('A record is more steps than on any day before, and the first day is none',
 });
 
 test('Every pop-up tells a fact, and only offers what is possible', () => {
-  const factOf = ({ fact }) => fact.flatMap((piece) => (typeof piece === 'string' ? piece : piece[1])).join('');
+  const factOf = ({ fact }) => fact.flatMap((piece) => (typeof piece === 'string' ? piece : piece[1])).join('').replace(/\s/g, ' ');
   const date = '1 May 2027';
   const all = [
     POPUPS.banked(6200), POPUPS.newRecord(9000), POPUPS.resting(3), POPUPS.tooLow(true), POPUPS.landmark(LANDMARKS[0]), POPUPS.holdOn(50000),

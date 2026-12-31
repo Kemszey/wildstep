@@ -2,7 +2,8 @@
 //
 // The user wrote these texts (Notion, section 21), in the voice of the narrator (see narrator.js): do
 // not soften or explain them. `look` is the colour of the title; without one it is cream. The pieces
-// of a line are as in words.js.
+// of a line are as in words.js. `\n` begins a new line, and `\u00a0` is a space that never breaks: so no
+// single word is left alone on the last line, also in browsers that do not see to that themselves.
 import { count, landmarkAt } from './words.js';
 
 const pretty = (n) => n.toLocaleString('en-GB');
@@ -11,7 +12,7 @@ const LOCKS = ['time', '23:59'];
 export const banked = (steps) => ({
   look: 'steps',
   title: 'BANKED',
-  fact: [['steps', pretty(steps)], ` ${steps === 1 ? 'step' : 'steps'} banked. You can update them until `, LOCKS, '.'],
+  fact: [['steps', pretty(steps)], ` ${steps === 1 ? 'step' : 'steps'} banked.\nYou can update them until `, LOCKS, '.'],
   voice: 'Oh, good, a day of vertical existence seems to have paid off for you. Now go do something else so you don\'t ruin my spreadsheet.',
 });
 
@@ -34,7 +35,7 @@ export const resting = (daysLeft) => ({
 export const tooLow = (canRest) => ({
   look: 'less',
   title: 'TOO LOW',
-  fact: ['Banked, but nothing grows and the day counts as missed. Add more ', ...(canRest ? ['or ', ['rest', 'rest'], ' '] : []), 'before ', LOCKS, '.'],
+  fact: ['Banked, but nothing grows and the day counts as missed. Add more ', ...(canRest ? ['or ', ['rest', 'rest'], ' '] : []), 'before\u00a0', LOCKS, '.'],
   voice: 'Is that a typo, or are we actually bragging about the bare minimum today? Fix it before I start recording this as your official personality.',
 });
 
@@ -60,26 +61,26 @@ export const holdOn = (steps) => ({
 export const noRestLeft = (date) => ({
   look: 'rest',
   title: 'NO REST LEFT',
-  fact: ['You have ', ['rest', '0 rest days'], ' left. New ones arrive on ', ['time', date], '.'],
+  fact: ['You have ', ['rest', '0 rest days'], ' left.\nNew ones arrive on ', ['time', date], '.'],
   voice: 'Nope. Either bank what you got or keep me company. I\'d rather you pick the former.',
 });
 
 export const notYet = () => ({
   look: 'rest',
   title: 'NOT YET',
-  fact: [['rest', 'Rest'], ' unlocks the day after you bank your first ', ['steps', 'steps'], '.'],
+  fact: [['rest', 'Rest'], ' unlocks the day after you bank your\u00a0first\u00a0', ['steps', 'steps'], '.'],
   voice: 'You haven\'t even done anything yet and you\'re already looking for the exit? Truly inspiring.',
 });
 
 export const invalid = (most) => ({
   title: 'INVALID',
-  fact: [`Enter a whole number between 1 and ${pretty(most)}.`],
+  fact: [`Enter a whole number between 1\u00a0and\u00a0${pretty(most)}.`],
   voice: 'Blanks, zeros, and decimals make the database weep. Give me something real so I can pretend we have a system here.',
 });
 
 export const newDay = () => ({
   title: 'NEW DAY',
-  fact: ['Yesterday is locked. Enter today\'s ', ['steps', 'steps'], ' when you\'re ready.'],
+  fact: ['Yesterday is locked.\nEnter today\'s ', ['steps', 'steps'], ' when you\'re ready.'],
   voice: 'Congratulations, you got through another day. We\'re not having any regrets, are we?',
 });
 
@@ -92,5 +93,5 @@ export const failed = (cause) => ({
 // When the date of the device was set back. Trying again does not help here, so the narrator is silent.
 export const alreadyLocked = () => ({
   title: 'ERROR',
-  fact: ['This day is already locked. Please check the date on your device.'],
+  fact: ['This day is already locked.\nPlease check the date on your device.'],
 });
