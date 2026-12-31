@@ -9,6 +9,7 @@ import { MOOD_LINES, MOOD_WORDS } from './narrator.js';
 import { daysTo, LANDMARKS, landmarksOf } from './landmarks.js';
 import { compareLands, createVault, factsOf, isDue, pack, unpack } from './backup.js';
 import * as POPUPS from './popups.js';
+import { keepEndTogether } from './words.js';
 import { realDay } from './clock.js';
 import { lookAt, recommendationFor, reminderFor } from './install.js';
 import { findLakes, createWorld, tileKey } from './world.js';
@@ -509,6 +510,16 @@ test('A record is more steps than on any day before, and the first day is none',
   same([7000, 7001].map((steps) => isRecord(walk([5000, 7000, steps]), day(2))), [false, true], 'as many is not more');
   same(isRecord(walk([5000, 7000]), day(2)), false, 'nothing banked today');
   same(sumUp(walk([5000, 7000, 7001]), day(2)).beaten, 2, 'as in Records');
+});
+
+test('The last words of a text stay together, so that none stands alone', () => {
+  const ends = (...pieces) => keepEndTogether(pieces).map((piece) => (typeof piece === 'string' ? piece : piece[1])).join('').replace(/\u00a0/g, '_');
+  same(ends('I still have to watch and pretend I care.'), 'I still have to watch and pretend_I_care.');
+  same(ends('Add more or rest before ', ['time', '23:59'], '.'), 'Add more or rest before_23:59.');
+  same(ends('For the best experience.'), 'For the best_experience.', 'a long word is not left alone either');
+  same(ends('Since day one (', ['time', 'May 1, 2027'], ').'), 'Since day one (May 1, 2027).');
+  same(ends('Banked.\nBy ', ['time', '23:59'], '.'), 'Banked.\nBy_23:59.', 'never past the start of a line');
+  same([ends(''), ends('Short.'), ends()], ['', 'Short.', '']);
 });
 
 test('Every pop-up tells a fact, and only offers what is possible', () => {

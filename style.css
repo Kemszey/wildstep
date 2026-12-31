@@ -394,10 +394,6 @@ dialog :is(p, h2) {
   margin: 0;
 }
 
-.sheet p {
-  text-wrap: pretty; /* no single word on the last line, where the browser can */
-}
-
 /* Wherever the narrator speaks. Facts and practical texts stay upright. */
 .voice {
   font-style: italic;
@@ -625,10 +621,6 @@ dialog :is(p, h2) {
   font: 800 20px/1.2 'JetBrains Mono', ui-monospace, monospace;
   text-transform: uppercase;
   white-space: nowrap;
-}
-
-#mood .line {
-  text-wrap: wrap;
 }
 
 /* Rest & Neglect */

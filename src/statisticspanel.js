@@ -61,7 +61,7 @@ export function setUpStatistics({ store, clock, name }) {
     const { look, word, line } = days.at(-1);
     find('.word').textContent = word;
     find('.word').className = `word ${look}`;
-    find('.line').textContent = line;
+    write(find('.line'), line);
     choose(null);
   }
 

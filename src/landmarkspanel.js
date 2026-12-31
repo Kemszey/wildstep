@@ -45,7 +45,7 @@ export function setUpLandmarks({ store, clock, menu, name }) {
     const [when, what, about] = Array.from({ length: 3 }, () => document.createElement('p'));
     write(when, ['time', inWords(date)]);
     write(what, ...landmarkAt({ name, km }));
-    about.textContent = text;
+    write(about, text);
     item.append(when, what, about);
     return item;
   }
@@ -65,7 +65,7 @@ export function setUpLandmarks({ store, clock, menu, name }) {
     find('.share').textContent = `${Math.floor(share * 100)}%`;
     find('.ahead .which').textContent = current ? 'Current landmark:' : 'You have gone further than every landmark there is.';
     write(find('.ahead .name'), ...(current ? landmarkAt(current) : []));
-    find('.ahead .about').textContent = current?.text ?? '';
+    write(find('.ahead .about'), current?.text ?? '');
     // The same average as in the statistics. It is of active days only, so it tells active days. There is none on day one.
     const days = current && daysTo(toGo, todayOf(save, today).average);
     find('.when').hidden = !days;

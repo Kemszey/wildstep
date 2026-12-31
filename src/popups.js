@@ -2,8 +2,7 @@
 //
 // The user wrote these texts (Notion, section 21), in the voice of the narrator (see narrator.js): do
 // not soften or explain them. `look` is the colour of the title; without one it is cream. The pieces
-// of a line are as in words.js. `\n` begins a new line, and `\u00a0` is a space that never breaks: so no
-// single word is left alone on the last line, also in browsers that do not see to that themselves.
+// of a line are as in words.js. `\n` begins a new line.
 import { count, landmarkAt } from './words.js';
 
 const pretty = (n) => n.toLocaleString('en-GB');
@@ -35,7 +34,7 @@ export const resting = (daysLeft) => ({
 export const tooLow = (canRest) => ({
   look: 'less',
   title: 'TOO LOW',
-  fact: ['Banked, but nothing grows and the day counts as missed. Add more ', ...(canRest ? ['or ', ['rest', 'rest'], ' '] : []), 'before\u00a0', LOCKS, '.'],
+  fact: ['Banked, but nothing grows and the day counts as missed. Add more ', ...(canRest ? ['or ', ['rest', 'rest'], ' '] : []), 'before ', LOCKS, '.'],
   voice: 'Is that a typo, or are we actually bragging about the bare minimum today? Fix it before I start recording this as your official personality.',
 });
 
@@ -68,13 +67,13 @@ export const noRestLeft = (date) => ({
 export const notYet = () => ({
   look: 'rest',
   title: 'NOT YET',
-  fact: [['rest', 'Rest'], ' unlocks the day after you bank your\u00a0first\u00a0', ['steps', 'steps'], '.'],
+  fact: [['rest', 'Rest'], ' unlocks the day after you bank your first ', ['steps', 'steps'], '.'],
   voice: 'You haven\'t even done anything yet and you\'re already looking for the exit? Truly inspiring.',
 });
 
 export const invalid = (most) => ({
   title: 'INVALID',
-  fact: [`Enter a whole number between 1\u00a0and\u00a0${pretty(most)}.`],
+  fact: [`Enter a whole number between 1 and ${pretty(most)}.`],
   voice: 'Blanks, zeros, and decimals make the database weep. Give me something real so I can pretend we have a system here.',
 });
 

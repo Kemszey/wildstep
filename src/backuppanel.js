@@ -51,7 +51,7 @@ export function setUpBackup({ name, dayName, clock, test, isBusy, menu }) {
   }
   function tell(text) {
     found = null;
-    find('.telling').textContent = text;
+    write(find('.telling'), text);
     openSecond(false);
   }
 
