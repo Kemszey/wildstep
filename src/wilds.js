@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 
 export function makeWilds({ build, box, post, cone, ball, LAMP, SEASONAL, twigs }) {
-  const { LEAF, GRASS, FLOWER, FRUIT, TUFT } = SEASONAL;
+  const { LEAF, GRASS, FLOWER, FRUIT, TUFT, NEEDLES, LARCH } = SEASONAL;
   const BARK = 0x63472f;
   const GREY_WOOD = 0x6a5b4c;
   const WATER = 4; // `glow` that makes the surface shimmer
@@ -79,13 +79,13 @@ export function makeWilds({ build, box, post, cone, ball, LAMP, SEASONAL, twigs 
     spruce: () => build([
       { shape: post(0.03, 0.05, 0.2), hex: 0x5d4532, at: [0, 0.1, 0] },
       ...[[0.25, 0.4, 0.32], [0.215, 0.36, 0.53], [0.175, 0.33, 0.73], [0.13, 0.3, 0.92], [0.08, 0.28, 1.1]].map(([wide, tall, y], i) => (
-        { shape: cone(wide, tall, 7), hex: [0x2a5a48, 0x2f624e, 0x356b54, 0x3b745a, 0x427d61][i], at: [0, y, 0], turn: [0, i * 0.6, 0], sway: 0.8 })),
+        { shape: cone(wide, tall, 7), hex: [0x2a5a48, 0x2f624e, 0x356b54, 0x3b745a, 0x427d61][i], at: [0, y, 0], turn: [0, i * 0.6, 0], sway: 0.8, season: NEEDLES })),
     ]),
     larch: () => build([
       { shape: post(0.02, 0.045, 0.95), hex: 0x7a5a42, at: [0, 0.47, 0] },
       ...twigs(0.22, 0.6, 1), ...twigs(0.16, 0.82, 0.9),
       ...[[0.24, 0.34, 0.44], [0.19, 0.32, 0.66], [0.13, 0.32, 0.88]].map(([wide, tall, y], i) => (
-        { shape: cone(wide, tall, 6), hex: [0x6f9f4c, 0x7aaa55, 0x86b560][i], at: [0, y, 0], turn: [0, i * 0.5, 0], sway: 0.8, season: LEAF })),
+        { shape: cone(wide, tall, 6), hex: [0x6f9f4c, 0x7aaa55, 0x86b560][i], at: [0, y, 0], turn: [0, i * 0.5, 0], sway: 0.8, season: LARCH })),
     ]),
     oak: () => build([
       { shape: post(0.06, 0.1, 0.4), hex: BARK, at: [0, 0.2, 0] },
@@ -124,7 +124,7 @@ export function makeWilds({ build, box, post, cone, ball, LAMP, SEASONAL, twigs 
       { shape: post(0.045, 0.13, 2.5, 7), hex: 0x9a5336, at: [0, 1.25, 0] },
       ...around(5, (angle, i) => leaning(cone(0.06, 0.4, 4), i % 2 ? 0x8a4830 : 0xa65c3d, angle, 0.115, 0.12, -0.4)),
       ...[[0.36, 0.5, 1.15], [0.38, 0.55, 1.5], [0.33, 0.55, 1.86], [0.26, 0.55, 2.22], [0.17, 0.6, 2.6]].map(([wide, tall, y], i) => (
-        { shape: cone(wide, tall, 7), hex: [0x2f5f3a, 0x346840, 0x3a7146, 0x417a4c, 0x498454][i], at: [0, y, 0], turn: [0.05 * (i % 2 ? 1 : -1), i * 0.7, 0], sway: 0.09 })),
+        { shape: cone(wide, tall, 7), hex: [0x2f5f3a, 0x346840, 0x3a7146, 0x417a4c, 0x498454][i], at: [0, y, 0], turn: [0.05 * (i % 2 ? 1 : -1), i * 0.7, 0], sway: 0.09, season: NEEDLES })),
     ]),
     sequoia: () => build([
       { shape: post(0.09, 0.2, 2.1, 8), hex: 0xa85c3a, at: [0, 1.05, 0] },

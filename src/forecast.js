@@ -32,6 +32,14 @@ export function weatherAt(save, today, hour, season = seasonName(yearAt(save, to
   return { kind: 'rain', strength };
 }
 
+// Where the wind blows to on the screen, in degrees: see `windWays` in settings.js.
+export function blowsAt(save, today, hour) {
+  const day = dayNumber(today);
+  const [from, to] = WEATHER.windWays;
+  return from + (to - from) * randomAt(save.seed, day, 0, 235)
+    + (randomAt(save.seed, day, Math.floor(hour / WEATHER.hours), 236) * 2 - 1) * WEATHER.windShifts;
+}
+
 // Whether light rises out of the rift tonight, if the sky is clear. A night belongs to the
 // day it began on, so it does not change at midnight.
 export function auroraAt(save, today, hour) {

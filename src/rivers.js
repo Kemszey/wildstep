@@ -20,7 +20,7 @@ function offset({ away, waves, joins }, s) {
 // Half the width there. It is never under 0.8, so that the tiles always join up.
 const halfAt = ({ half }, s) => Math.max(0.8, half * (1 + 0.13 * Math.sin(s / 7.3 + half * 9) + 0.07 * Math.sin(s / 2.9)));
 
-const WET = 0.45; // how much wetter it gets for each tile further in
+export const WET = 0.45; // how much wetter it gets for each tile further in
 const DRY = -9;
 const FAR = 9;    // further beside the line than this, nothing can be wet
 const LONG = 110; // how far along a river the land is ever looked at

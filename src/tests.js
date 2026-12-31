@@ -19,6 +19,7 @@ import { daylight, offsetIn, sunAt } from './sun.js';
 import { countdownAt } from './countdown.js';
 import { ANOMALIES, BLOOMS, BOATS, COLOURS, COUNTDOWN, CROP_NAMES, GROWTH, HOUSES, NATURE, PALETTES, SEA, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS } from './settings.js';
 import { createMaterials, drawStones } from './materials.js';
+import { crownOf, drawLeaves } from './leaves.js';
 import { planFade } from './fading.js';
 import { CITY, findTowns, SHAPES } from './towns.js';
 import { countNetworks, takenTiles } from './country.js';
@@ -27,7 +28,7 @@ import { createHerd } from './animals.js';
 import { createFleet } from './boats.js';
 import { placesBy } from './harbours.js';
 import { LIGHTHOUSES } from './harbourshapes.js';
-import { auroraAt, weatherAt } from './forecast.js';
+import { auroraAt, blowsAt, weatherAt } from './forecast.js';
 import { homeLife } from './habits.js';
 import { NAMES, seasonName, sharesOf, yearAt } from './seasons.js';
 import { modelShape } from './models.js';
@@ -512,13 +513,13 @@ test('A record is more steps than on any day before, and the first day is none',
   same(sumUp(walk([5000, 7000, 7001]), day(2)).beaten, 2, 'as in Records');
 });
 
-test('The last words of a text stay together, so that none stands alone', () => {
+test('A bold word at the end of a text never stands alone, and plain words fill their lines', () => {
   const ends = (...pieces) => keepEndTogether(pieces).map((piece) => (typeof piece === 'string' ? piece : piece[1])).join('').replace(/\u00a0/g, '_');
-  same(ends('I still have to watch and pretend I care.'), 'I still have to watch and pretend_I_care.');
+  same(ends('Preserving your shoes in mint condition.'), 'Preserving your shoes in mint condition.');
   same(ends('Add more or rest before ', ['time', '23:59'], '.'), 'Add more or rest before_23:59.');
-  same(ends('For the best experience.'), 'For the best_experience.', 'a long word is not left alone either');
+  same(ends('So enter your ', ['steps', 'steps'], ' here.'), 'So enter your steps here.');
   same(ends('Since day one (', ['time', 'May 1, 2027'], ').'), 'Since day one (May 1, 2027).');
-  same(ends('Banked.\nBy ', ['time', '23:59'], '.'), 'Banked.\nBy_23:59.', 'never past the start of a line');
+  same(ends('Banked.\nBy ', ['time', '23:59'], '.'), 'Banked.\nBy_23:59.');
   same([ends(''), ends('Short.'), ends()], ['', 'Short.', '']);
 });
 
@@ -1329,6 +1330,55 @@ test('The sea is drawn over its edge without jumps, and parts around every rock'
     same(drawn, inSea.length, `seed ${seed}: rocks with foam`);
   }
   if (rocks < 10) throw new Error(`only ${rocks} rocks`);
+});
+
+test('The wind blows to every side over time, turns little within a day, and never straight away from us', () => {
+  const save = walk(Array(5).fill(5000));
+  let [left, right, towards] = [0, 0, 0];
+  for (let n = 0; n < 300; n++) {
+    const ways = [0, 3, 6, 9, 12, 15, 18, 21].map((hour) => blowsAt(save, day(n), hour));
+    if (Math.min(...ways) < -36 || Math.max(...ways) > 216) throw new Error('away from us, where rain would shrink to dots');
+    if (Math.max(...ways) - Math.min(...ways) > 41) throw new Error('it turns too much in one day');
+    same(blowsAt(save, day(n), 13), ways[4], 'the same within three hours');
+    if (ways[4] < 60) right++; else if (ways[4] > 120) left++; else towards++;
+  }
+  if (Math.min(left, right, towards) < 50) throw new Error(`right ${right}, towards us ${towards}, left ${left}`);
+});
+
+test('Fences follow the ground, and every piece begins where another one ends', () => {
+  let steep = 0;
+  for (const save of years) {
+    const { props, groundAt, waterLevel } = createLandscape(save.seed, landToday(save, day(364)));
+    const pieces = props.filter(({ model }) => model === 'fence').map(({ x, y, z, turn, rise, stretch: [long] }) => [-0.5, 0.5].map((part) => (
+      [x + Math.cos(turn) * long * part, y + rise * long * part, z - Math.sin(turn) * long * part])));
+    const known = new Set(pieces.map(([, to]) => to.map((n) => n.toFixed(2)).join()));
+    let loose = 0;
+    for (const [from, to] of pieces) {
+      if (Math.abs(from[1] - to[1]) > 0.03) steep++;
+      const above = from[1] - Math.max(groundAt(from[0], from[2]), waterLevel - 0.04);
+      if (Math.abs(above) > 0.02) throw new Error(`a post stands ${above.toFixed(2)} off the ground`);
+      const near = [0, 0.005, -0.005].some((a) => [0, 0.005, -0.005].some((b) => [0, 0.005, -0.005].some((c) => known.has([from[0] + a, from[1] + b, from[2] + c].map((n) => n.toFixed(2)).join()))));
+      if (!near) loose++;
+    }
+    if (loose > pieces.length * 0.02) throw new Error(`${loose} of ${pieces.length} pieces are loose`);
+  }
+  if (!steep) throw new Error('no fence on a slope');
+});
+
+test('Fallen leaves lie only around the trees that lose them', () => {
+  const PARTS = SEASONS.leaves.mapParts;
+  const mapOf = (props) => {
+    const { data, width } = drawLeaves({ props, radius: 6 }).image;
+    return (x, z, layer = 0) => data[(Math.floor(z * PARTS + width / 2) * width + Math.floor(x * PARTS + width / 2)) * 2 + layer];
+  };
+  const tree = (model, x, z, more) => ({ model, x, z, scale: 1, ...more });
+  const at = mapOf([tree('round', 2, -3), tree('pine', -4, 0), tree('spruce', -4, 3), tree('redwood', 0, 4), tree('round', 4, 4, { floats: 2 }), tree('larch', -2, -4)]);
+  same([at(-2, -4), at(-2, -4, 1) > 200, at(2, -3, 1)], [0, true, 0], 'golden needles only under larches');
+  if (at(2, -3) < 200) throw new Error('no leaves under a tree');
+  same([at(-3, 2), at(3.6, -3), at(-4, 0), at(-4, 3), at(0, 4), at(4, 4)], [0, 0, 0, 0, 0, 0], 'leaves elsewhere');
+  same(['round', 'oak', 'birch', 'willow', 'larch', 'apple', 'green'].filter((model) => !crownOf(model)), [], 'trees without leaves');
+  same(['pine', 'spruce', 'redwood', 'sequoia', 'round-dead', 'rock'].filter(crownOf), [], 'leaves from others');
+  same(mapOf([])(0, 0), 0);
 });
 
 test('Every sea has places for harbours, and islands and beaches keep one for a lighthouse', () => {

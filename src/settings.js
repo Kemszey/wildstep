@@ -308,6 +308,9 @@ export const SEASONS = {
   },
   // The colour of sunlight, as red, green and blue.
   light: [[0.98, 1, 1], [1.08, 1, 0.84], [1.07, 0.95, 0.8], [0.9, 0.97, 1.1]],
+  // Fallen leaves: how far the wind carries them past the crown of their tree, how much of the ground
+  // they cover right under it, and how finely their map is drawn (in parts of a tile).
+  leaves: { blown: 0.75, most: 0.45, mapParts: 5 },
 };
 
 // Tiny lights on summer nights.
@@ -333,6 +336,12 @@ export const WEATHER = {
   rainSlant: [0.05, 1.1],
   snowSpeed: [1.2, 3.8],
   snowSlant: [0.1, 2.3],
+  // Where the wind blows to on the screen, in degrees: 0 is to the right, 90 towards us, 180 to the left. Every
+  // day has a way of its own, and `windShifts` is how far it strays from that during the day. It never
+  // blows straight away from us (270): seen from behind, rain and snow would shrink to dots.
+  windWays: [-15, 195],
+  windShifts: 20,
+  windTurns: 9,            // degrees a second, at most
   dropsMost: 10000,
   splashesMost: 1200,
   flakesMost: 20000,

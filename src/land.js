@@ -6,11 +6,13 @@ import { createLandscape, isWater, pick } from './landscape.js';
 import { mixHex } from './nature.js';
 import { glowShape, modelShape, paleGlowShape, smokeShape, sparkShape } from './models.js';
 import { createMaterials, createSparkMaterial, drain, drawStarts, drawStones, LIFE } from './materials.js';
+import { drawLeaves } from './leaves.js';
 import { planFade } from './fading.js';
 import { createHerd } from './animals.js';
 import { createFleet } from './boats.js';
 import { drawFireflies } from './fireflies.js';
 import { drawMist } from './mist.js';
+import { WET } from './rivers.js';
 import { deepAt, GREYS, inwards, wallAt } from './cliffs.js';
 import { columnAt, COLUMNS, RIM, ROWS } from './coast.js';
 
@@ -22,6 +24,7 @@ class Triangles {
   wets = []; // for water: how far from the shoreline
   streams = []; // and how far along and across the river, and how strongly it flows
   besides = []; // how much the first two change one small step towards the light
+  currents = []; // how many tiles inside the river it lies, plus 2: that part stays open in winter
   seas = []; // how far out to sea and along the coast, how salt it is, and how free to move
   colour = new THREE.Color();
   look = STAGE_LOOK.healthy; // the stage of the tile being drawn
@@ -55,6 +58,7 @@ class Triangles {
     if (this.wets.length) geometry.setAttribute('wet', new THREE.Float32BufferAttribute(this.wets, 1));
     if (this.streams.length) geometry.setAttribute('stream', new THREE.Float32BufferAttribute(this.streams, 3));
     if (this.besides.length) geometry.setAttribute('beside', new THREE.Float32BufferAttribute(this.besides, 2));
+    if (this.currents.length) geometry.setAttribute('current', new THREE.Float32BufferAttribute(this.currents, 1));
     if (this.seas.length) geometry.setAttribute('sea', new THREE.Float32BufferAttribute(this.seas, 4));
     geometry.computeVertexNormals();
     return new THREE.Mesh(geometry, material);
@@ -74,7 +78,7 @@ const between = (from, to, value) => Math.min(1, Math.max(0, (value - from) / (t
 const mixAt = (p, q, share) => p.map((value, n) => value + (q[n] - value) * share);
 const mixSpot = (p, q, t) => ({
   at: mixAt(p.at, q.at, t), level: mixAt(p.level, q.level, t), stream: mixAt(p.stream, q.stream, t), beside: mixAt(p.beside, q.beside, t),
-  wet: p.wet + (q.wet - p.wet) * t, cut: 0, shore: p.shore && q.shore && mixAt(p.shore, q.shore, t), hex: mixHex(p.hex, q.hex, t), deep: mixHex(p.deep, q.deep, t),
+  wet: p.wet + (q.wet - p.wet) * t, current: p.current + (q.current - p.current) * t, cut: 0, shore: p.shore && q.shore && mixAt(p.shore, q.shore, t), hex: mixHex(p.hex, q.hex, t), deep: mixHex(p.deep, q.deep, t),
 });
 // A place at a cliff, as part of the land above it, and as part of the shore below it.
 const above = (p) => ({ ...p, at: [p.at[0], p.at[1] + p.lift, p.at[2]], hex: p.grassy });
@@ -351,7 +355,7 @@ function drawGround(landscape, tiles, isShown, materials) {
         const next = flows ? river.stream(at[0] - 0.12, at[2] + 0.088) : [along, across];
         const beside = [next[0] - along, next[1] - across].map((step) => (Math.abs(step) < 0.4 ? step : 0));
         return {
-          beside,
+          beside, current: river.exists ? Math.max(0, river.wetAt(at[0], at[2]) / WET + 2) : 0,
           stream: pulled ?? [along, across, flows * between(-0.3, 0, river.wetAt(px, pz)) * between(1.6, 0, sea.inside(at[0], at[2]))],
           cut, wet, at: [at[0], sloped(at[1], wet) - dip + dome, at[2]], level: [at[0], LAND.waterLevel - dip, at[2]], deep,
           hex, shore, lift, grassy,
@@ -402,6 +406,7 @@ function drawGround(landscape, tiles, isShown, materials) {
         water.wets.push(p.wet, q.wet, r.wet);
         water.streams.push(...p.stream, ...q.stream, ...r.stream);
         if (river.exists) water.besides.push(...p.beside, ...q.beside, ...r.beside);
+        if (river.exists) water.currents.push(p.current, q.current, r.current);
         if (sea.exists) for (const { shore } of [p, q, r]) water.seas.push(...(shore ?? [-9, 0, 0, 1]));
       };
       for (let i = 0; i < PARTS; i++) {
@@ -549,6 +554,7 @@ function placeProp(mesh, index, prop, size = 1) {
   helper.rotation.set(0, turn, 0);
   helper.scale.set(...prop.stretch).multiplyScalar(prop.scale * size);
   helper.updateMatrix();
+  if (prop.rise) helper.matrix.elements[1] += prop.rise * helper.scale.x; // slanted, not turned: posts stay upright
   mesh.setMatrixAt(index, helper.matrix);
 }
 
@@ -738,6 +744,7 @@ export function createLand(scene, seed, nature) {
     const materials = drawn?.materials === sets[0] ? sets[1] : sets[0];
     materials.clearWave();
     materials.setRoofs(landscape.roofs);
+    materials.setLeaves(drawLeaves(landscape));
     materials.setStones(drawStones(landscape), landscape.sea.out, landscape.sea.plan?.inlet ? 1 : landscape.sea.plan?.coast === 'islands' ? -1 : 0);
     const group = new THREE.Group();
     const shown = (x, z) => landscape.tileAt(x, z) !== undefined && isTileShown(x, z);
@@ -777,6 +784,7 @@ export function createLand(scene, seed, nature) {
     const before = current;
     current = createLandscape(seed, things, cleared, nature);
     plain.setRoofs(current.roofs);
+    plain.setLeaves(drawLeaves(current));
     plain.setStones(drawStones(current), current.sea.out);
     herd.settle(current);
     fleet.settle(current);

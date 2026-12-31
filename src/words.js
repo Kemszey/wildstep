@@ -11,29 +11,14 @@ export function write(place, ...pieces) {
   }));
 }
 
-// No short word may stand alone on the last line. `text-wrap: pretty` would do this too, but not every
-// browser knows it, and Safari evens out all lines with it, so that they end far too early.
-// Bold words never break (style.css), so only the spaces in plain text are changed.
-const LAST_LINE = 10; // at least so many letters stay together, and at least two words
+// A bold, coloured word at the very end takes the word before it along to the next line, so that it
+// never stands there alone. Plain words may: holding those together too left lines half empty (user's
+// wish, for the same reason never `text-wrap: pretty`).
 export function keepEndTogether(pieces) {
   const kept = [...pieces];
-  let [length, together] = [0, false];
-  for (let i = kept.length - 1; i >= 0; i -= 1) {
-    if (typeof kept[i] !== 'string') {
-      length += kept[i][1].length;
-      together ||= kept[i][1].includes(' ');
-      continue;
-    }
-    for (let at = kept[i].length - 1; at >= 0; at -= 1) {
-      if (kept[i][at] === '\n') return kept;
-      if (kept[i][at] === ' ') {
-        if (together && length >= LAST_LINE) return kept;
-        together = true;
-        kept[i] = `${kept[i].slice(0, at)}\u00a0${kept[i].slice(at + 1)}`;
-      }
-      length += 1;
-    }
-  }
+  const last = kept.findLastIndex((piece) => typeof piece !== 'string');
+  if (last < 1 || typeof kept[last - 1] !== 'string' || kept.slice(last + 1).join('').includes(' ')) return kept;
+  kept[last - 1] = kept[last - 1].replace(/ $/, '\u00a0');
   return kept;
 }
 

@@ -4,6 +4,7 @@ import { STEPS } from './settings.js';
 import { inWords } from './backup.js';
 import { alreadyLocked, banked, failed, holdOn, invalid, landmark, newDay, newRecord, noRestLeft, notYet, resting, tooLow } from './popups.js';
 import { isRecord } from './statistics.js';
+import { protect } from './save.js';
 import { advanceTo, enterSteps, isLocked, isUnusuallyHigh, parseSteps, pausesOn, pauseToday } from './rules.js';
 
 const PAUSED = 'RESTING'; // what the field says on a paused day
@@ -131,6 +132,7 @@ export function setUpEntry({ store, clock, popup, newLandmark, onChange }) {
     }
 
     store.write(enterSteps(save, shownDay, steps));
+    protect(); // not awaited: the answer changes nothing here
     field.blur();
     const latest = store.read();
     const counts = todaysEntry(latest).growth !== null;

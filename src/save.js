@@ -15,6 +15,17 @@ export function looksRight(save) {
     && (save.closedThrough === null || /^\d{4}-\d\d-\d\d$/.test(save.closedThrough));
 }
 
+// Asks the browser never to clear the land by itself, for instance when a device runs out of space.
+// The browser decides, and may say no, so a backup stays important. Nothing here may ever get in the
+// way of saving. Gives whether the land is protected.
+export async function protect(manager = globalThis.navigator?.storage) {
+  try {
+    return Boolean(await manager?.persisted?.() || await manager?.persist?.());
+  } catch {
+    return false;
+  }
+}
+
 export function createStore(name, storage = localStorage) {
   const write = (save) => storage.setItem(name, JSON.stringify(save));
   return {

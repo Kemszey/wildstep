@@ -6,8 +6,8 @@ import { LIFE } from './materials.js';
 import { glowShape } from './models.js';
 import { sharesOf } from './seasons.js';
 
-// The wind always blows the same way: from left to right on the screen.
-const WIND = new THREE.Vector2(0.8, -0.6);
+// The way the wind blows, as x and z. It turns slowly: see `set` and `tick`.
+const WIND = LIFE.blow.value;
 const NO_LAND = -99;
 const HALF = Math.SQRT1_2;
 // How high the sea goes in this wind: 0 on an ordinary day, 1 in the heaviest storm.
@@ -34,6 +34,7 @@ const FALLING = `
   uniform float uTop;   // the height it falls from
   uniform float uSpeed; // tiles a second, straight down
   uniform float uStorm;
+  uniform vec2 uBlow; // the way the wind blows
   uniform vec2 uMiddle, uWind; // the wind is in tiles sideways for each tile down
   uniform highp sampler2D uLand; // the height of every tile
   attribute vec4 luck;
@@ -63,14 +64,14 @@ const FALLING = `
   // The wind as this drop feels it: a little stronger or weaker than its
   // neighbours do, a little to one side, and changing as gusts pass by.
   vec2 windAt(vec2 spot, float uneven) {
-    float gust = sin(dot(spot, vec2(0.8, -0.6)) * 0.45 - uTime * 1.7 + 1.5 * sin(dot(spot, vec2(0.6, 0.8)) * 0.4 + uTime * 0.3));
+    float gust = sin(dot(spot, uBlow) * 0.45 - uTime * 1.7 + 1.5 * sin(dot(spot, vec2(-uBlow.y, uBlow.x)) * 0.4 + uTime * 0.3));
     float strong = 1.0 + uneven * (own.z - 0.5) + 0.22 * uStorm * gust;
     float aside = uneven * 0.5 * (own.w - 0.5);
     return uWind * strong + vec2(-uWind.y, uWind.x) * aside;
   }
   // In a storm, rain and snow come in sheets that sweep over the land.
   float sheets(vec3 at) {
-    float band = sin(dot(at.xz, vec2(0.8, -0.6)) * 0.6 - uTime * 3.6 + 1.2 * sin(dot(at.xz, vec2(0.6, 0.8)) * 0.35));
+    float band = sin(dot(at.xz, uBlow) * 0.6 - uTime * 3.6 + 1.2 * sin(dot(at.xz, vec2(-uBlow.y, uBlow.x)) * 0.35));
     return mix(1.0, 0.3 + 0.7 * smoothstep(-0.7, 0.5, band), uStorm);
   }
   void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
@@ -284,7 +285,7 @@ function boltShape([x, y, z], width) {
 // `setMood` darkens the light, `calm` leaves out everything that moves or flashes.
 export function createWeather({ scene, camera, controls, setMood }, { calm, onThunder }) {
   const land = { value: null };
-  const shared = { uTime: LIFE.time, uPixel: { value: 0.02 }, uStorm: { value: 0 }, uLand: land };
+  const shared = { uTime: LIFE.time, uPixel: { value: 0.02 }, uStorm: { value: 0 }, uLand: land, uBlow: LIFE.blow };
   const middle = new THREE.Vector2();
   const rain = falling(WEATHER.dropsMost, RAIN, '(1.0 - 0.85 * vAt.y)', shared);
   const splashes = falling(WEATHER.splashesMost, SPLASH, 'smoothstep(0.55, 0.8, away) * smoothstep(1.0, 0.85, away)', shared);
@@ -319,6 +320,7 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
   let nextBolt = 2;
   let sinceBolt = Infinity;
   let mood = '';
+  let [way, wayTo] = [0, 0]; // where the wind blows to on the screen, in degrees: now, and soon
 
   // Tells the rain where there is land to fall on.
   function fitTo(landscape) {
@@ -334,9 +336,18 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
     land.value.needsUpdate = true;
   }
 
+  // 0 is to the right on the screen, 90 towards us and 180 to the left. We look at the land from a corner.
+  function turnTo(degrees) {
+    way = degrees;
+    const angle = THREE.MathUtils.degToRad(degrees - 45);
+    WIND.set(Math.cos(angle), Math.sin(angle));
+  }
+
   // Changes the weather: slowly, or at once when the app opens.
-  function set(weather, season, atOnce = false) {
+  function set(weather, season, blows, atOnce = false) {
     goal = partsOf(weather);
+    wayTo = blows;
+    if (atOnce) turnTo(blows);
     shares = sharesOf(season.year);
     lively = season.lively;
     if (atOnce) Object.assign(now, goal);
@@ -383,6 +394,11 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
     LIFE.wet.value = now.wet;
     LIFE.rain.value = calm ? 0 : now.rain;
     LIFE.gloom.value = now.gloom;
+    // The wind turns gently, and always by way of the side towards us.
+    if (Math.abs(wayTo - way) > 0.01) {
+      const turn = (wayTo - way) * (1 - Math.exp(-seconds / 5));
+      turnTo(way + Math.sign(turn) * Math.min(Math.abs(turn), seconds * WEATHER.windTurns));
+    }
     // Gusts: the wind swells and drops, more so in a storm.
     clock += seconds;
     const { storm } = now;

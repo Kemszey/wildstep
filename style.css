@@ -318,9 +318,13 @@ body {
 .pair div > p + p,
 #landmarks .bar + .pair,
 .list p + p,
-#mood .line,
 .asking div > p:nth-child(2) {
   margin-top: 10px;
+}
+
+/* The word is a title, as in a pop-up. */
+#mood .line {
+  margin-top: 20px;
 }
 
 /* Lines that read on as one paragraph. */
@@ -917,6 +921,11 @@ dialog :is(p, h2) {
 
   .tabs button {
     font-size: 11.5px;
+  }
+
+  /* All 15 days have to fit, also the newest. */
+  .timeline .icon {
+    padding: 2px;
   }
 }
 

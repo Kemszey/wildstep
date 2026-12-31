@@ -82,6 +82,10 @@ export function createScene(canvas) {
     const edge = radius + 1;
     Object.assign(sun.shadow.camera, { left: -edge, right: edge, top: edge, bottom: -edge, near: 1, far: 140 });
     sun.shadow.camera.updateProjectionMatrix();
+    // The shadows are drawn in squares, which get larger with the land. Without enough margin the
+    // ground casts tiny shadows on itself: rows of fine lines. With too much, shadows come loose.
+    const square = (2 * edge) / sun.shadow.mapSize.width;
+    sun.shadow.normalBias = Math.max(0.03, square * 1.6);
     redrawShadows();
   }
 

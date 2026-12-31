@@ -529,6 +529,7 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       turn: options.turn ?? random(Math.round(x * 50), Math.round(z * 50), 30) * Math.PI * 2,
       scale: options.scale ?? 1,
       stretch: options.stretch ?? [1, 1, 1],
+      rise: options.rise, // for fences: how steeply they go up, while their posts stay upright
       shade: 0.92 + random(Math.round(x * 50), Math.round(z * 50), 31) * 0.16,
       colour: options.colour ?? 0xffffff,
       small: options.small ?? false,
@@ -1218,11 +1219,24 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       const corners = cornersOf(x, z);
       SIDES.forEach(([dx, dz], i) => {
         if (inside.has(tileKey(x + dx, z + dz)) || (dead && random(x, z, 154 + i) < 0.6)) return;
-        const [[ax, ay, az], [bx, by, bz]] = [corners[i], corners[(i + 1) % 4]];
-        const at = [(ax + bx) / 2 - dx * 0.05, (az + bz) / 2 - dz * 0.05];
-        put('fence', ...at, {
-          home: [x, z], small: true, y: Math.min((ay + by) / 2, groundAt(...at) + 0.02), turn: Math.atan2(-(bz - az), bx - ax), stretch: [Math.hypot(bx - ax, bz - az), 1, 1],
+        // Just inside the field, so that two sides meet in one post: in a corner that points outwards,
+        // in one that points inwards, and where the fence simply goes on.
+        const [a, b] = [corners[i], corners[(i + 1) % 4]].map(([px, , pz], end) => {
+          const [ex, ez] = SIDES[(i + (end ? 1 : 3)) % 4];
+          const on = !inside.has(tileKey(x + ex, z + ez)) ? -1 : inside.has(tileKey(x + ex + dx, z + ez + dz)) ? 1 : 0;
+          return [px + (ex * on - dx) * 0.05, pz + (ez * on - dz) * 0.05];
         });
+        // From post to post it follows the ground.
+        const posts = [0, 1, 2, 3].map((n) => [0, 1].map((k) => a[k] + (b[k] - a[k]) * n / 3));
+        const heights = posts.map((post) => Math.max(groundAt(...post), LAND.waterLevel - 0.04));
+        for (let n = 0; n < 3; n++) {
+          const [[ax, az], [bx, bz]] = [posts[n], posts[n + 1]];
+          const long = Math.hypot(bx - ax, bz - az);
+          put('fence', (ax + bx) / 2, (az + bz) / 2, {
+            home: [x, z], small: true, y: (heights[n] + heights[n + 1]) / 2, rise: (heights[n + 1] - heights[n]) / long,
+            turn: Math.atan2(-(bz - az), bx - ax), stretch: [long, 1, 1],
+          });
+        }
       });
     }
   }

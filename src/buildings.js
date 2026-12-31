@@ -623,9 +623,10 @@ export function makeBuildings({ build, box, post, cone, ball, WINDOW, LAMP, SPIN
       ...[-0.045, 0.045].flatMap((x) => [-0.03, 0.03].map((z) => (
         { shape: box(0.016, 0.07, 0.016), hex: 0x40362f, at: [x, 0.035, z], glow: x * z > 0 ? LEG : OTHER_LEG }))),
     ]),
-    // One length of fence. Each is stretched to fit its side of the field.
+    // Fence from one post to the next, which brings a post of its own. It is stretched to fit, and
+    // follows the slope. The post goes deep, so that it never hangs in the air.
     fence: () => build([
-      ...[-0.5, -0.167, 0.167].map((x) => ({ shape: box(0.024, 0.18, 0.024), hex: 0xa08a6c, at: [x, 0.08, 0] })),
+      { shape: box(0.072, 0.25, 0.024), hex: 0xa08a6c, at: [-0.5, 0.045, 0] },
       ...[0.07, 0.135].map((y) => ({ shape: box(1, 0.018, 0.012), hex: 0xb39c7a, at: [0, y, 0] })),
     ]),
     scarecrow: () => build([

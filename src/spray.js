@@ -6,9 +6,10 @@ import { LIFE } from './materials.js';
 
 const material = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, side: THREE.DoubleSide,
-  uniforms: { uRoll: LIFE.roll, uHeave: LIFE.heave, uNight: LIFE.night, uPixel: { value: 0.02 } },
+  uniforms: { uRoll: LIFE.roll, uHeave: LIFE.heave, uBlow: LIFE.blow, uNight: LIFE.night, uPixel: { value: 0.02 } },
   vertexShader: `
     uniform float uRoll, uHeave, uPixel;
+    uniform vec2 uBlow;
     attribute vec4 spot; // where the wave hits: x, z, the way out to sea, and how high it bursts
     attribute vec4 luck;
     varying vec2 vAt;
@@ -29,7 +30,7 @@ const material = new THREE.ShaderMaterial({
       float rise = spot.w * strong * (1.1 + 2.2 * luck.x) * (1.0 - 0.35 * mist);
       vec2 flies = along * (luck.y - 0.5) * (0.5 + 0.7 * spot.w) + out_ * (0.5 * luck.z - 0.12);
       vec3 at = vec3(spot.x, ${SPRAY.level.toFixed(2)}, spot.y);
-      at.xz += along * (luck.z - 0.5) * 0.35 * spot.w + flies * age + vec2(0.8, -0.6) * 0.16 * uHeave * age * age; // the wind takes it along
+      at.xz += along * (luck.z - 0.5) * 0.35 * spot.w + flies * age + uBlow * 0.16 * uHeave * age * age; // the wind takes it along
       at.y += max(0.0, rise * age - mix(1.15, 0.6, mist) * age * age);
       float left = 1.0 - pow(age / lasts, 1.6);
       vStrength = left * smoothstep(0.0, 0.1, age) * strong * mix(1.0, 0.42, mist);

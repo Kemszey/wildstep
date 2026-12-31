@@ -22,9 +22,11 @@ const PARTS = { LEG: -2, OTHER_LEG: -3, HEAD: -4, TAIL: -5, SHADE: -6 };
 // What the seasons do to a piece: see GROWING in materials.js.
 //   LEAF turns and falls, GRASS changes colour, TUFT also shrinks, CROP and BLOOM grow
 //   and are harvested, FLOWER hides in winter, SPRING only shows in spring, FRUIT ripens,
-//   SUMMER only shows in summer
-const SEASONAL = { LEAF: 3, GRASS: 4, TUFT: 5, CROP: 6, BLOOM: 7, FLOWER: 8, SPRING: 9, FRUIT: 10, SUMMER: 11 };
-const { LEAF, GRASS, TUFT, FLOWER, SPRING, SUMMER } = SEASONAL;
+//   SUMMER only shows in summer, NEEDLES (cones of firs) stay green
+//   and hold snow from the tip down, however steep, LARCH holds snow in the same way, but turns golden
+//   and falls
+export const SEASONAL = { LEAF: 3, GRASS: 4, TUFT: 5, CROP: 6, BLOOM: 7, FLOWER: 8, SPRING: 9, FRUIT: 10, SUMMER: 11, NEEDLES: 12, LARCH: 14 };
+const { LEAF, GRASS, TUFT, FLOWER, SPRING, SUMMER, NEEDLES, LARCH } = SEASONAL;
 
 // Joins coloured pieces into one shape. Each piece may say:
 //   at, turn, stretch: where it is, how it is turned and stretched
@@ -48,6 +50,8 @@ function build(pieces, mirror = false) {
     // 0 takes the colour given to the whole prop, 1 keeps its own, 2 is a roof.
     const paint = season ?? (roof ? 2 : painted && !wall ? 1 : 0);
     const piece = shape.index ? shape.toNonIndexed() : shape;
+    // Needles count from 12 at the foot of a cone to 13 at its tip, and those of larches from 14 to 15.
+    const tips = season === NEEDLES || season === LARCH ? Array.from(piece.attributes.position.array).filter((_, k) => k % 3 === 1).map((y) => (y > 0 ? 1 : 0)) : null;
     piece.applyMatrix4(new THREE.Matrix4().compose(
       new THREE.Vector3(...at),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn)),
@@ -63,7 +67,7 @@ function build(pieces, mirror = false) {
       data.color.push(colour.r, colour.g, colour.b);
       data.sway.push(hang ? sway * hang ** 1.5 + 0.8 * Math.max(0, hang - position.getY(i)) : sway * Math.max(0, position.getY(i)) ** 1.5);
       data.glow.push(light);
-      data.paint.push(paint);
+      data.paint.push(tips ? paint + tips[i] : paint);
       data.hover.push(hover);
       data.heart.push(side * heart[0], heart[1], heart[2]); // leaves shrink towards their own middle
     }
@@ -71,7 +75,7 @@ function build(pieces, mirror = false) {
   const geometry = new THREE.BufferGeometry();
   for (const [name, list] of Object.entries(data)) {
     if (name === 'hover' && !list.some(Boolean)) continue; // nearly everything stays put
-    if (name === 'heart' && !pieces.some(({ season }) => season === LEAF || season === SEASONAL.FRUIT)) continue;
+    if (name === 'heart' && !pieces.some(({ season }) => season === LEAF || season === LARCH || season === SEASONAL.FRUIT)) continue;
     const each = ['sway', 'glow', 'paint', 'hover'].includes(name) ? 1 : 3;
     geometry.setAttribute(name, new THREE.Float32BufferAttribute(list, each));
   }
@@ -138,9 +142,9 @@ const makers = {
   tuft,
   pine: () => build([
     { shape: post(0.035, 0.05, 0.24), hex: 0x6b4a33, at: [0, 0.12, 0] },
-    { shape: cone(0.27, 0.42), hex: 0x35693f, at: [0, 0.41, 0], sway: 1 },
-    { shape: cone(0.21, 0.36), hex: 0x3d7646, at: [0, 0.64, 0], turn: [0, 0.5, 0], sway: 1 },
-    { shape: cone(0.14, 0.32), hex: 0x46844d, at: [0, 0.86, 0], sway: 1 },
+    { shape: cone(0.27, 0.42), hex: 0x35693f, at: [0, 0.41, 0], sway: 1, season: NEEDLES },
+    { shape: cone(0.21, 0.36), hex: 0x3d7646, at: [0, 0.64, 0], turn: [0, 0.5, 0], sway: 1, season: NEEDLES },
+    { shape: cone(0.14, 0.32), hex: 0x46844d, at: [0, 0.86, 0], sway: 1, season: NEEDLES },
   ]),
   round: () => build([
     { shape: post(0.04, 0.06, 0.36), hex: 0x6f4f36, at: [0, 0.18, 0] },

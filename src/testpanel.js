@@ -13,6 +13,8 @@ const WALKER = 'wildstep-test-walker';
 const WEATHER = 'wildstep-test-weather';
 const SEASON = 'wildstep-test-season';
 const LIGHTS = 'wildstep-test-aurora';
+const WIND = 'wildstep-test-wind';
+const WINDS = { left: 180, us: 90, right: 0 }; // where it blows to on the screen, in degrees
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const pretty = (n) => Math.round(n).toLocaleString('en-GB');
@@ -65,6 +67,15 @@ export function setUpTestPanel({ store, clock }) {
           <button type="button" data-weather="thunder">Thunder</button>
         </div>
         <label class="strength">Light to heavy <input type="range" min="0" max="1" step="0.05"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Wind, blowing to</legend>
+        <div class="buttons weather">
+          <button type="button" data-wind="auto">Automatic</button>
+          <button type="button" data-wind="left">The left</button>
+          <button type="button" data-wind="us">Towards us</button>
+          <button type="button" data-wind="right">The right</button>
+        </div>
       </fieldset>
       <fieldset>
         <legend>Aurora, on lands with a rift</legend>
@@ -182,6 +193,14 @@ export function setUpTestPanel({ store, clock }) {
     refresh();
   }
 
+  let wind = 'auto';
+  function chooseWind(name) {
+    wind = name in WINDS ? name : 'auto';
+    localStorage.setItem(WIND, wind);
+    for (const button of panel.querySelectorAll('[data-wind]')) button.setAttribute('aria-pressed', button.dataset.wind === wind);
+    refresh();
+  }
+
   let lights = 'auto';
   function chooseAurora(choice) {
     lights = choice === 'on' ? 'on' : 'auto';
@@ -269,6 +288,7 @@ export function setUpTestPanel({ store, clock }) {
     button.addEventListener('click', () => chooseWeather({ kind: button.dataset.weather }));
   }
   for (const button of panel.querySelectorAll('[data-season]')) button.addEventListener('click', () => chooseSeason(button.dataset.season));
+  for (const button of panel.querySelectorAll('[data-wind]')) button.addEventListener('click', () => chooseWind(button.dataset.wind));
   for (const button of panel.querySelectorAll('[data-aurora]')) button.addEventListener('click', () => chooseAurora(button.dataset.aurora));
   for (const button of panel.querySelectorAll('[data-anomaly]')) {
     button.addEventListener('click', () => {
@@ -292,6 +312,7 @@ export function setUpTestPanel({ store, clock }) {
   chooseWalker(localStorage.getItem(WALKER));
   chooseSeason(localStorage.getItem(SEASON));
   chooseAurora(localStorage.getItem(LIGHTS));
+  chooseWind(localStorage.getItem(WIND) ?? 'auto');
   chooseWeather(JSON.parse(localStorage.getItem(WEATHER) ?? '{}'));
 
   return {
@@ -302,6 +323,7 @@ export function setUpTestPanel({ store, clock }) {
     isPlaying: () => play !== null,
     aurora: () => (lights === 'on' ? true : null),
     season: () => (season === 'auto' ? null : NAMES.indexOf(season) + 0.6),
+    wind: () => WINDS[wind] ?? null,
     weather: () => (sky.kind === 'auto' ? null : sky),
     show(save) {
       const today = clock.today();
