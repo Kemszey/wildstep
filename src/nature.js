@@ -4,7 +4,7 @@
 // A land from before characters existed has `since`: what grew before that day keeps
 // its old look, and what grows from then on follows the character.
 // Everywhere, `null` means no character: the way lands were at first.
-import { BLOOMS, COLOURS, CROP_NAMES, GROWTH, HOUSES, NATURE, NEW_NAMES, PALETTES, SUMMER_FLOWERS, WOODS } from './settings.js';
+import { BLOOMS, COLOURS, CROP_NAMES, GROWTH, HOUSES, NATURE, NEW_NAMES, PALETTES, PLACES, PLACES_IN, SETTLING, SUMMER_FLOWERS, WOODS } from './settings.js';
 import { describeRiver, planRiver } from './rivers.js';
 import { planRift } from './rift.js';
 import { planSea } from './sea.js';
@@ -33,8 +33,18 @@ export function natureOf(seed) {
     bloom: pick(Object.keys(BLOOMS), luck(5)),
     summer: pick(Object.keys(SUMMER_FLOWERS), luck(6)),
     crops: ['pasture', ...crops.slice(0, 3)],
+    places: pick(PLACES_IN[main], luck(60)),
     ...planLandmarks(seed), // `river`, and `rift` or `sea` in some lands
   };
+}
+
+// How people settle here. Lands from before this was saved get it from their seed, from now on.
+export const placesIn = (seed, nature) => PLACES[nature?.places ?? pick(PLACES_IN[nature?.main ?? 'farmland'], randomAt(seed, 60, 0, 400))];
+// How large the settlement with this number (from 1) becomes, compared with the others.
+export function shareOf(seed, nature, id) {
+  const { shares } = placesIn(seed, nature);
+  const swapped = id < 3 && randomAt(seed, 0, 0, 260) < SETTLING.elsewhere ? 3 - id : id;
+  return shares[Math.min(swapped, shares.length) - 1] * (1 + (randomAt(seed, id, 0, 261) - 0.5) * 2 * SETTLING.uneven);
 }
 
 // The character that something grown on this day follows, or null.
@@ -47,6 +57,7 @@ export function chancesIn(nature) {
   for (const [lean, share] of [[nature.main, 1], [nature.second, NATURE.secondShare]]) {
     for (const [kind, more] of Object.entries(NATURE.leans[lean].more)) chances[kind] += more * share;
   }
+  if (nature.places) chances.settlement *= PLACES[nature.places].more;
   return chances;
 }
 
@@ -107,5 +118,5 @@ export function styleOf(nature) {
 // In words, for the test panel.
 const called = (name) => NEW_NAMES[name] ?? name;
 export const describe = (nature) => (nature
-  ? `${NATURE.leans[nature.main].name}, some ${NATURE.leans[nature.second].name.toLowerCase()}\n  colours ${nature.colours}, trees ${nature.woods}, houses ${nature.houses}\n  meadows of ${called(nature.bloom)}, summers of ${nature.summer}\n  fields: ${nature.crops.map(called).join(', ')}\n  river: ${describeRiver(nature.river)}\n  rift: ${nature.rift ? nature.river.main.ends === undefined ? 'yes' : 'yes, and the river falls in' : 'none'}\n  sea: ${nature.sea ? `${nature.sea.coast}${nature.river.main.ends === undefined ? '' : ', and the river runs into it'}` : 'none'}`
+  ? `${NATURE.leans[nature.main].name}, some ${NATURE.leans[nature.second].name.toLowerCase()}\n  colours ${nature.colours}, trees ${nature.woods}, houses ${nature.houses}\n  meadows of ${called(nature.bloom)}, summers of ${nature.summer}\n  fields: ${nature.crops.map(called).join(', ')}\n  people: ${nature.places ? PLACES[nature.places].name : 'as the seed says'}\n  river: ${describeRiver(nature.river)}\n  rift: ${nature.rift ? nature.river.main.ends === undefined ? 'yes' : 'yes, and the river falls in' : 'none'}\n  sea: ${nature.sea ? `${nature.sea.coast}${nature.river.main.ends === undefined ? '' : ', and the river runs into it'}` : 'none'}`
   : 'none');

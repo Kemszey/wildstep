@@ -11,7 +11,7 @@ import { placesBy } from './harbours.js';
 import { LIGHTHOUSES } from './harbourshapes.js';
 import { BRIDGE_STYLES, bridgeSpan } from './bridges.js';
 import { GORGE_STYLES } from './gorgebridges.js';
-import { createWorld, randomAt, SIDES, tileKey } from './world.js';
+import { createWorld, randomAt, SIDES, slowChance, tileKey } from './world.js';
 import { islandGlow, runeColour } from './wonders.js';
 import { chooseBuilding, findTowns, pavedWithin, ruinOf, TOWN, VILLAGE } from './towns.js';
 
@@ -126,14 +126,16 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
   for (const town of findTowns(things)) for (const { id } of town.members) townOf.set(id, town);
   for (const { kind, spots, village } of things) {
     if (kind !== 'settlement') continue;
-    const { level, middle } = townOf.get(village.id);
+    const town = townOf.get(village.id);
+    const { middle } = town;
     for (const [x, z] of spots) {
-      if (Math.hypot(x - middle[0], z - middle[1]) < pavedWithin(level)) tileAt(x, z).paved = true;
+      if (Math.hypot(x - middle[0], z - middle[1]) < pavedWithin(town)) tileAt(x, z).paved = true;
     }
   }
   // Roads, in the order they were laid. A field that a town has grown around is a park.
   const roads = things.flatMap(({ road = [] }) => road.map(([x, z]) => tileAt(x, z)));
   for (const tile of roads) tile.road = true;
+  for (const [x, z] of things.flatMap(({ lanes = [] }) => lanes)) tileAt(x, z).lane = true;
   // A tile of water under a bridge knows which way the bridge goes.
   const bridges = things.flatMap((thing, owner) => (thing.bridges ?? []).map((ends) => ({ ends, owner })));
   for (const { ends: [ax, az, bx, bz] } of bridges) {
@@ -142,9 +144,10 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
   }
   for (const { fields = [], village } of things) {
     if (!fields.length || !village) continue;
-    const { level, middle } = townOf.get(village.id);
+    const town = townOf.get(village.id);
+    const { middle } = town;
     for (const [x, z] of fields) {
-      if (Math.hypot(x - middle[0], z - middle[1]) < pavedWithin(level) - 0.5) tileAt(x, z).crop = 'park';
+      if (Math.hypot(x - middle[0], z - middle[1]) < pavedWithin(town) - 0.5) tileAt(x, z).crop = 'park';
     }
   }
   // Small gaps between paved places become squares.
@@ -284,11 +287,65 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
     const share = Math.min(1, 0.6 / (Math.hypot(mx, mz) || 1));
     return [own[0] + mx * share, own[1] + mz * share];
   }
+  // The outer edge of the land flows as well, instead of going in steps from tile to tile. It fills the
+  // notches more than it cuts off corners, so that what stands there keeps its ground.
+  const around = (x, z) => [[x, z], [x - 1, z], [x, z - 1], [x - 1, z - 1]];
+  const isEdge = (x, z) => { const there = around(x, z).filter((tile) => tileAt(...tile)).length; return there > 0 && there < 4; };
+  // Every tile keeps this much ground between its middle and its open sides.
+  function withRoom(x, z, [px, pz]) {
+    for (const [tx, tz] of around(x, z).filter((tile) => tileAt(...tile))) {
+      const [sx, sz] = [Math.sign(x - 0.5 - tx), Math.sign(z - 0.5 - tz)];
+      if (!tileAt(tx + sx, tz)) px = tx + sx * Math.max(LAND.edgeRoom, (px - tx) * sx);
+      if (!tileAt(tx, tz + sz)) pz = tz + sz * Math.max(LAND.edgeRoom, (pz - tz) * sz);
+    }
+    return [px, pz];
+  }
+  function landEdge(x, z) {
+    const own = nudged(x, z);
+    const sides = edgesAt(x, z);
+    // The walls of the rift and the cliffs at the sea were made for the edge as it is.
+    if (sides.length !== 2 || (rift.exists && rift.inside(x - 0.5, z - 0.5) > -1.5) || (coast.exists && sea.mainland(x - 0.5, z - 0.5) > -2.5)) return own;
+    let [sumX, sumZ, total] = [own[0], own[1], 1];
+    const walks = sides.map((side) => ({ before: [x, z], at: side }));
+    for (const weight of LAND.edgeReach) {
+      if (!walks.every(({ at }) => at)) break; // both ways equally far
+      for (const walk of walks) {
+        const [px, pz] = nudged(...walk.at);
+        sumX += px * weight; sumZ += pz * weight; total += weight;
+        const next = edgesAt(...walk.at).filter(([nx, nz]) => nx !== walk.before[0] || nz !== walk.before[1]);
+        [walk.before, walk.at] = [walk.at, next.length === 1 ? next[0] : null];
+      }
+    }
+    const tilesHere = around(x, z).filter((tile) => tileAt(...tile));
+    const [ix, iz] = tilesHere.reduce(([a, b], [tx, tz]) => [a + tx - x + 0.5, b + tz - z + 0.5], [0, 0]);
+    const length = Math.hypot(ix, iz);
+    const [inX, inZ] = [ix / length, iz / length];
+    const [mx, mz] = [sumX / total - x + 0.5, sumZ / total - z + 0.5];
+    const built = tilesHere.some((tile) => ['settlement', 'farm'].includes(tileAt(...tile).kind));
+    const inwards = Math.min(built ? 0.15 : LAND.edgeCut, Math.max(-LAND.edgeFill, mx * inX + mz * inZ - 0.25));
+    const aside = Math.min(0.3, Math.max(-0.3, mz * inX - mx * inZ));
+    return withRoom(x, z, [x - 0.5 + inX * inwards - inZ * aside, z - 0.5 + inZ * inwards + inX * aside]);
+  }
+  // A corner that sticks out, with only one tile, stays well in front of the two beside it. Otherwise
+  // the ground there would fold over.
+  function tipOf(x, z) {
+    const own = landEdge(x, z);
+    const there = around(x, z).filter((tile) => tileAt(...tile));
+    if (there.length !== 1) return own;
+    const [[ax, az], [bx, bz]] = edgesAt(x, z).map((at) => landEdge(...at));
+    const [tx, tz] = there[0];
+    const [ox, oz] = [(x - 0.5 - tx) * Math.SQRT2, (z - 0.5 - tz) * Math.SQRT2]; // the way out
+    let [nx, nz] = [bz - az, ax - bx];
+    const long = Math.hypot(nx, nz) * Math.sign(nx * ox + nz * oz);
+    [nx, nz] = [nx / long, nz / long];
+    const short = 0.24 - ((own[0] - ax) * nx + (own[1] - az) * nz);
+    return short > 0 ? withRoom(x, z, [own[0] + nx * short, own[1] + nz * short]) : own;
+  }
   const corners = new Map();
   function corner(x, z) {
     const key = tileKey(x, z);
     if (!corners.has(key)) {
-      const [px, pz] = sea.exists && isSeaEdge(x, z) ? seaEdge(x, z) : nudged(x, z);
+      const [px, pz] = sea.exists && isSeaEdge(x, z) ? seaEdge(x, z) : isEdge(x, z) ? tipOf(x, z) : nudged(x, z);
       corners.set(key, [
         px,
         (random(x, z, 3) - 0.5) * 0.14 + hillHeight(x, z) + mountainHeight(x, z) + (sea.exists ? duneHeight(x - 0.5, z - 0.5) * Math.max(0, 1 - liftOf(x, z) * 3) : 0) + liftOf(x, z),
@@ -373,28 +430,39 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
   // `u` and `v` go from 0 to 1 between the corners of a tile. The answer is 0 at the
   // shoreline, more in the water, and less on dry land.
   const blur = (away) => (away < 0.5 ? 0.75 - away * away : away < 1.5 ? 0.5 * (1.5 - away) ** 2 : 0);
-  const bends = [0, 1, 2, 3].map((i) => random(i, 0, 15) * 6.283);
+  const bends = [0, 1, 2, 3].map((i) => random(i, 0, 15) * 6.283); // for the rocks along the coast
+  // A shore moves freely over these, but not towards houses, roads and fields.
+  const SOFT = ['grass', 'trees', 'marsh', 'meadow'];
+  const isFirm = (tile) => tile && !isWater(tile) && (!SOFT.includes(tile.kind) || tile.road || tile.paved);
   const shores = new Map();
   // The river has a course of its own, which is not blurred. Where it meets a lake the two add up.
   function shoreOf(x, z) {
     const key = tileKey(x, z);
     if (!shores.has(key)) {
-      const near = [];
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (tileAt(x + dx, z + dz)?.kind === 'water') near.push([dx, dz]);
+      const [near, firm] = [[], []];
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        const beside = tileAt(x + dx, z + dz);
+        if (beside?.kind === 'water') near.push([dx, dz]);
+        else if (isFirm(beside)) firm.push([dx, dz]);
+      }
       const flows = river.wetAt(x, z) > -0.6;
       const salty = sea.inside(x, z) > -2.8 || sea.isletAt(x, z)?.deep > 0; // the coast has a course of its own as well
       const wetness = (u, v) => {
         const [px, pz] = [x - 0.5 + u, z - 0.5 + v];
         const stream = (river.exists ? Math.max(0, 0.56 + river.wetAt(px, pz)) : 0) + (salty ? Math.max(0, 0.56 + sea.wetAt(px, pz)) : 0);
-        const lake = near.reduce((sum, [dx, dz]) => sum + blur(Math.abs(u - 0.5 - dx)) * blur(Math.abs(v - 0.5 - dz)), 0);
-        return lake + stream - 0.56 + Math.min(1, lake * 6) * (1 - Math.min(1, stream * 3)) * (
-          0.09 * Math.sin(px * 1.25 + bends[0] + 1.3 * Math.sin(pz * 0.8 + bends[1]))
-          + 0.06 * Math.sin(pz * 1.9 + bends[2] + px * 0.7) + 0.035 * Math.sin(px * 3.7 + pz * 2.9 + bends[3]));
+        const share = (list) => list.reduce((sum, [dx, dz]) => sum + blur(Math.abs(u - 0.5 - dx)) * blur(Math.abs(v - 0.5 - dz)), 0);
+        const lake = share(near);
+        if (!lake) return stream - 0.56;
+        // Wide bends and small ones, from chance. The water comes further onto the land than the land into
+        // the water, or narrow arms would break apart.
+        const bend = 0.42 * slowChance(seed, px, pz, 2.7, 15) + 0.14 * slowChance(seed, px, pz, 1.1, 16);
+        const moved = bend > 0 ? Math.min(0.32, bend) * (1 - Math.min(1, share(firm) * 1.6)) : Math.max(-0.17, bend);
+        return lake + stream - 0.56 + Math.min(1, lake * 6) * (1 - Math.min(1, stream * 3)) * moved;
       };
       // The middle of a tile stays what it is: wet in a pond, dry on land.
       const own = wetness(0.5, 0.5);
       const holds = isWater(tileAt(x, z)) || tileAt(x, z)?.mouth;
-      const middle = !near.length ? (holds ? Math.max(0, 0.12 - own) : Math.min(0, -0.2 - own)) : holds ? Math.max(0.3, 0.03 - own) : Math.min(-0.2, -0.03 - own);
+      const middle = !near.length ? (holds ? Math.max(0, 0.12 - own) : Math.min(0, -0.2 - own)) : holds ? Math.max(0, 0.3 - own) : Math.min(0, (isFirm(tileAt(x, z)) ? -0.27 : tileAt(x, z)?.kind === 'grass' ? -0.1 : -0.2) - own);
       const wetnessIn = (u, v) => wetness(u, v) + middle * 16 * u * (1 - u) * v * (1 - v);
       // A lake never reaches the edge of the rift. Only the river does.
       const kept = near.length && rift.near(x, z) && !flows;
@@ -470,16 +538,79 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       return beside && test(beside) && !(beside.bridge && beside.bridge[0] * dx + beside.bridge[1] * dz === 0);
     });
     const sides = on((tile) => tile.road);
-    for (const more of [...on((tile) => tile.paved), ...on((tile) => tile.kind === 'settlement')]) {
+    // Straight on if it can, rather than round a corner.
+    const straight = (list) => (sides.length === 1 ? list.sort((a, b) => (a[0] - b[0]) * sides[0][0] + (a[1] - b[1]) * sides[0][1]) : list);
+    for (const more of straight([...on((tile) => tile.paved), ...on((tile) => tile.kind === 'settlement'), ...on((tile) => tile.kind === 'farm')])) {
       if (sides.length < 2 && !sides.includes(more)) sides.push(more);
     }
     return sides;
   }
+  // Where the road runs in each tile. It begins in the middle, wandering a little. Then every place
+  // moves towards the ones before and after it, so that corners and steps become one long bend.
+  const OPEN = ['grass', 'trees', 'meadow', 'marsh', 'hill'];
+  const isOpen = (x, z) => {
+    const tile = tileAt(x, z);
+    if (!tile || tile.bridge) return false;
+    return tile.road || (OPEN.includes(tile.kind) && !tile.crop && !tile.strange && !tile.paved
+      && [-1, 0, 1].every((dx) => [-1, 0, 1].every((dz) => { const near = tileAt(x + dx, z + dz); return near && (OPEN.includes(near.kind) || near.kind === 'settlement'); })));
+  };
+  const HALF_ROAD = 0.24;
+  // Whether the road may run here: all of it on its own tile, or on open ground.
+  const fitsRoad = (tile, px, pz) => Math.hypot(px - tile.x, pz - tile.z) <= LAND.roadStray
+    && [-1, 1].every((dx) => [-1, 1].every((dz) => {
+      const [x, z] = [Math.round(px + dx * HALF_ROAD), Math.round(pz + dz * HALF_ROAD)];
+      return (x === tile.x && z === tile.z) || isOpen(x, z);
+    }));
+  function bendRoads() {
+    const laid = roads.filter((tile) => !tile.paved && !tile.bridge);
+    let at = new Map(laid.map((tile) => [tileKey(tile.x, tile.z), [tile.x, tile.z]]));
+    const links = laid.map((tile) => {
+      const { x, z } = tile;
+      const sides = roadSides(tile);
+      const onto = sides.find(([dx, dz]) => tileAt(x + dx, z + dz).bridge);
+      const next = sides.map(([dx, dz]) => ({ key: tileKey(x + dx, z + dz), fixed: [x + dx * 0.5, z + dz * 0.5] }));
+      return { tile, key: tileKey(x, z), next, onto };
+    });
+    // A road comes straight onto a bridge, so there it only moves along.
+    const kept = ({ tile: { x, z }, onto }, [px, pz]) => (!onto ? [px, pz] : onto[0] ? [px, z] : [x, pz]);
+    // Halfway to the next tile there must be room as well, or it would cut the corner of a house or a field.
+    const fitsBetween = ({ tile, next }, px, pz) => next.every(({ key, fixed }) => {
+      const [bx, bz] = at.get(key) ?? fixed;
+      const [mx, mz] = [(px + bx) / 2, (pz + bz) / 2];
+      return [-1, 1].every((dx) => [-1, 1].every((dz) => {
+        const [x, z] = [Math.round(mx + dx * HALF_ROAD * 0.85), Math.round(mz + dz * HALF_ROAD * 0.85)];
+        return (x === tile.x && z === tile.z) || tileKey(x, z) === key || isOpen(x, z);
+      }));
+    });
+    const move = (link, from, to) => {
+      const { tile } = link;
+      const [x, z] = kept(link, to);
+      return [[x, z], [(from[0] + x) / 2, (from[1] + z) / 2], [x, from[1]], [from[0], z]].find(([px, pz]) => fitsRoad(tile, px, pz) && fitsBetween(link, px, pz)) ?? from;
+    };
+    for (const link of links) {
+      const { x, z } = link.tile;
+      at.set(link.key, move(link, [x, z], [x + slowChance(seed, x, z, 3, 220) * LAND.roadWander, z + slowChance(seed, x, z, 3, 221) * LAND.roadWander]));
+    }
+    for (let round = 0; round < LAND.roadSmooth; round++) {
+      const moved = new Map();
+      for (const link of links) {
+        const from = at.get(link.key);
+        if (link.next.length < 2) { moved.set(link.key, from); continue; }
+        const near = link.next.map(({ key, fixed }) => at.get(key) ?? fixed);
+        const middle = [0, 1].map((i) => near.reduce((sum, place) => sum + place[i], 0) / near.length);
+        moved.set(link.key, move(link, from, [from[0] + (middle[0] - from[0]) * 0.6, from[1] + (middle[1] - from[1]) * 0.6]));
+      }
+      at = moved;
+    }
+    return at;
+  }
+  const roadAt = bendRoads();
+
   // The road through one tile, as bent lines of { x, y, z, along }. Each line begins
   // and ends exactly where the next tile's does, so they join smoothly.
   function roadLines(tile) {
     if (tile.paved || tile.bridge) return []; // the paving or the bridge is the road
-    const centre = ({ x, z }) => [x + (random(x, z, 220) - 0.5) * 0.26, z + (random(x, z, 221) - 0.5) * 0.26];
+    const centre = ({ x, z }) => roadAt.get(tileKey(x, z)) ?? [x, z];
     const [mx, mz] = centre(tile);
     const ways = roadSides(tile).map(([dx, dz]) => {
       const beside = tileAt(tile.x + dx, tile.z + dz);
@@ -494,22 +625,87 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       const t = i / STEPS;
       const [p, q, r] = [(1 - t) ** 2, 2 * t * (1 - t), t * t];
       const [x, z] = [p * ax + q * mx + r * bx, p * az + q * mz + r * bz];
-      const [dx, dz] = [(1 - t) * (mx - ax) + t * (bx - mx), (1 - t) * (mz - az) + t * (bz - mz)];
+      let [dx, dz] = [(1 - t) * (mx - ax) + t * (bx - mx), (1 - t) * (mz - az) + t * (bz - mz)];
+      if (Math.hypot(dx, dz) < 0.001) [dx, dz] = [mx - ax, mz - az]; // where a road ends
       const length = Math.hypot(dx, dz) || 1;
       return { x, z, along: length > 0.001 ? [dx / length, dz / length] : [1, 0] };
     }));
   }
-  // Moves something off the road, to the nearest corner of its tile.
-  const besideRoad = (x, z, [px, pz]) => (tileAt(x, z).road
-    ? [x + (px < x ? -0.37 : 0.37), z + (pz < z ? -0.37 : 0.37)] : [px, pz]);
+  const onRoads = new Map(); // tile -> places on the roads that run over it
+  for (const { x, z, along } of roads.flatMap(roadLines).flat()) {
+    const key = tileKey(Math.round(x), Math.round(z));
+    onRoads.set(key, [...(onRoads.get(key) ?? []), [x, z, along]]);
+  }
+  // Moves something to the side of the road, if it would stand on it.
+  function offRoad([px, pz], room = 0.36) {
+    if (!onRoads.size) return [px, pz];
+    const [fromX, fromZ] = [px, pz];
+    const nearestOn = (x, z, most) => {
+      let [nearest, least] = [null, most];
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        for (const place of onRoads.get(tileKey(Math.round(x) + dx, Math.round(z) + dz)) ?? []) {
+          const away = Math.hypot(x - place[0], z - place[1]);
+          if (away < least) [nearest, least] = [place, away];
+        }
+      }
+      return { nearest, least };
+    };
+    for (let i = 0; i < 4; i++) {
+      const { nearest } = nearestOn(px, pz, room - 0.01);
+      if (!nearest) break;
+      if (i === 3) {
+        // Between roads that meet, it would go from one to the other: it takes the best place around here.
+        let best = -Infinity;
+        for (let n = 0; n < 24; n++) {
+          const [far, angle] = [n < 12 ? 0.4 : 0.7, (n * Math.PI) / 6];
+          const [x, z] = [fromX + Math.cos(angle) * far, fromZ + Math.sin(angle) * far];
+          const under = tileAt(Math.round(x), Math.round(z));
+          if (!under || under.crop || isWater(under)) continue;
+          const score = nearestOn(x, z, room).least - far * 0.1;
+          if (score > best) [best, px, pz] = [score, x, z];
+        }
+        break;
+      }
+      const [x, z, [ax, az]] = nearest;
+      const side = (px - x) * -az + (pz - z) * ax < 0 ? -1 : 1;
+      [px, pz] = [x - az * side * room, z + ax * side * room];
+    }
+    return [px, pz];
+  }
+  const besideRoad = (x, z, place) => offRoad(place);
 
+  const OF_ROADS = ['step', 'crack']; // these may lie on a road
   const AT_WATER = ['jetty', 'fence', 'reeds'];
+  const AT_EDGE = /^(fence|bridge|pier|quay|jetty|boat|sea-)/; // these know where they stand
+  // Whether a place lies on the ground of a tile or of one beside it, and a little away from the edge of the land.
+  const AROUND = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const onGround = (x, z, hx, hz) => {
+    const near = AROUND.map(([dx, dz]) => [hx + dx, hz + dz]).filter((tile) => tileAt(...tile));
+    if (near.length === AROUND.length) return true; // far from any edge
+    return near.some(([tx, tz]) => {
+      const places = cornersOf(tx, tz);
+      return SIDES.every(([dx, dz], i) => {
+        const [p, q] = [places[i], places[(i + 1) % 4]];
+        const inside = ((q[0] - p[0]) * (z - p[2]) - (q[2] - p[2]) * (x - p[0])) / Math.hypot(q[0] - p[0], q[2] - p[2]);
+        return inside > (tileAt(tx + dx, tz + dz) ? 0 : 0.07);
+      });
+    });
+  };
   // Things standing on the land. `small` ones appear together, without fuss.
   const props = [];
   let grownOn = null; // the day whose growth is being put down
   // `home` is the tile a thing belongs to, if it is not the one it stands on.
   function put(model, x, z, options = {}) {
     const [hx, hz] = options.home ?? [Math.round(x), Math.round(z)];
+    // Whatever grows or lies around steps aside for a road. Its key stays the same, or it would seem to be new.
+    if ((options.small || TREES.test(model) || model === 'rock') && !options.atSea && !options.edge && !OF_ROADS.includes(model)
+      && !tileAt(hx, hz).crop && !isWater(tileAt(hx, hz)) && !model.includes(':') && !AT_EDGE.test(model)) {
+      const place = offRoad([x, z]);
+      if (place[0] !== x || place[1] !== z) {
+        options = { ...options, key: options.key ?? `${model}:${x.toFixed(2)},${z.toFixed(2)}`, y: undefined };
+        [x, z] = place;
+      }
+    }
     // Trees step aside for the lighthouse, so that it can be seen from far away.
     if (lighthouse && TREES.test(model) && Math.hypot(x - lighthouse[0], z - lighthouse[1]) < (GIANTS.test(model) ? 3.6 : 2)) return;
     // What stands on land keeps its feet dry: it moves towards the middle of its tile.
@@ -519,11 +715,22 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
         options = { ...options, y: undefined };
       }
     }
+    // Nothing small hangs over the edge of the land. The key stays the same when the edge moves on
+    // as the land grows, or it would seem to be new.
+    const key = options.key ?? `${model}:${x.toFixed(2)},${z.toFixed(2)}`;
+    if (!options.atSea && !options.edge && !model.includes(':') && !AT_EDGE.test(model)) { // `edge`: on a ledge of the rift
+      const [tx, tz] = [Math.round(x), Math.round(z)];
+      const ownTile = tileAt(tx, tz) ? [tx, tz] : [hx, hz];
+      for (let i = 0; i < 6 && !onGround(x, z, ...ownTile); i++) {
+        [x, z] = [x + (ownTile[0] - x) * 0.2, z + (ownTile[1] - z) * 0.2];
+        options = { ...options, y: undefined };
+      }
+    }
     props.push({
       home: [hx, hz],
       grownOn,
       stage: tileAt(hx, hz).stage,
-      key: `${model}:${x.toFixed(2)},${z.toFixed(2)}`,
+      key,
       model, x, z,
       y: options.y ?? heightAt(x, z),
       turn: options.turn ?? random(Math.round(x * 50), Math.round(z * 50), 30) * Math.PI * 2,
@@ -768,8 +975,11 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
         else if (!strand(kind, i, colour) && random(Math.round(bx), i, 795) < 0.5) add('boat-row', side, out, { ruin: 'boat-wreck', colour });
         return;
       }
+      // One that has to go around another needs open water beside it. Without that it has no berth here.
+      const via = behind ? at(side + place.hand * 0.5, out) : undefined;
+      if (via && (sea.inside(...via) < 0.2 || tileAt(...via.map(Math.round))?.kind !== 'sea')) return;
       add(`boat-${kind}`, side, out, { worn: `boat-${kind}-worn`, colour: colourOfBoat(...at(side, out)), ...(!isNeglected(tile?.stage) && { berth: {
-        kind, way, approach: at(side + (behind ? place.hand * 0.5 : 0), place.shore + place.half / 2 + 0.5 + long / 2), via: behind ? at(side + place.hand * 0.5, out) : undefined,
+        kind, way, approach: at(side + (behind ? place.hand * 0.5 : 0), place.shore + place.half / 2 + 0.5 + long / 2), via,
       } }) });
     });
   }
@@ -1151,7 +1361,8 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       const sx = x + ((cx - x) * step - (cz - z) * sway) / length;
       const sz = z + ((cz - z) * step + (cx - x) * sway) / length;
       const under = tileAt(Math.round(sx), Math.round(sz));
-      if (under && !under.road && !under.strange && (under.kind === 'grass' || under.owner === undefined)) put('step', sx, sz, { small: true, home: [x, z] });
+      const isClear = offRoad([sx, sz], 0.28)[0] === sx; // the road is there already
+      if (under && isClear && !under.road && !under.strange && (under.kind === 'grass' || under.owner === undefined)) put('step', sx, sz, { small: true, home: [x, z] });
     }
   }
 
@@ -1173,7 +1384,8 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       const { crop } = tileAt(x, z);
       const add = (model, u, v, options = {}) => {
         const [px, pz] = placeIn(x, z, u, v);
-        put(model, px, pz, { home: [x, z], y: groundAt(px, pz), small: true, ...options });
+        // Known by its place in the tile, because the corners move when the land grows on.
+        put(model, px, pz, { home: [x, z], y: groundAt(px, pz), small: true, key: `${model}:${x},${z}:${u.toFixed(3)},${v.toFixed(3)}`, ...options });
       };
       const pen = fields.filter((tile, i) => tileAt(...tile).crop === 'pasture' && !(barn && i === 0));
       if (barn && n === 0) {
@@ -1208,7 +1420,7 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       if (crop === 'hay' && random(x, z, 149) < 0.65) add('bale', 0.3 + random(x, z, 150) * 0.4, 0.3 + random(x, z, 151) * 0.4);
       if (crop === 'pasture' && random(x, z, 149) < 0.6) {
         const kind = random(...fields[0], 152) < 0.5 ? 'cow' : 'sheep';
-        add(kind, 0.3 + random(x, z, 150) * 0.4, 0.3 + random(x, z, 151) * 0.4, { scale: 0.9 + random(x, z, 153) * 0.25, pen });
+        put(kind, x - 0.2 + random(x, z, 150) * 0.4, z - 0.2 + random(x, z, 151) * 0.4, { small: true, scale: 0.9 + random(x, z, 153) * 0.25, pen });
       }
       if ((crop === 'wheat' || crop === 'rye') && n === 4 && random(x, z, 149) < 0.5) add('scarecrow', 0.5, 0.5);
     });
@@ -1233,7 +1445,7 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
           const [[ax, az], [bx, bz]] = [posts[n], posts[n + 1]];
           const long = Math.hypot(bx - ax, bz - az);
           put('fence', (ax + bx) / 2, (az + bz) / 2, {
-            home: [x, z], small: true, y: (heights[n] + heights[n + 1]) / 2, rise: (heights[n + 1] - heights[n]) / long,
+            home: [x, z], small: true, key: `fence:${x},${z}:${i},${n}`, y: (heights[n] + heights[n + 1]) / 2, rise: (heights[n + 1] - heights[n]) / long,
             turn: Math.atan2(-(bz - az), bx - ax), stretch: [long, 1, 1],
           });
         }

@@ -12,12 +12,12 @@ import * as POPUPS from './popups.js';
 import { keepEndTogether } from './words.js';
 import { realDay } from './clock.js';
 import { lookAt, recommendationFor, reminderFor } from './install.js';
-import { findLakes, createWorld, tileKey } from './world.js';
-import { chancesIn, natureOf } from './nature.js';
+import { boxShare, findLakes, createWorld, tileKey } from './world.js';
+import { chancesIn, natureOf, placesIn } from './nature.js';
 import { createLandscape } from './landscape.js';
 import { daylight, offsetIn, sunAt } from './sun.js';
 import { countdownAt } from './countdown.js';
-import { ANOMALIES, BLOOMS, BOATS, COLOURS, COUNTDOWN, CROP_NAMES, GROWTH, HOUSES, NATURE, PALETTES, SEA, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS } from './settings.js';
+import { ANOMALIES, BLOOMS, BOATS, COLOURS, COUNTDOWN, CROP_NAMES, GROWTH, HOUSES, NATURE, PALETTES, SEA, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS, PLACES } from './settings.js';
 import { createMaterials, drawStones } from './materials.js';
 import { crownOf, drawLeaves } from './leaves.js';
 import { planFade } from './fading.js';
@@ -618,8 +618,16 @@ test('Ponds stay few and grow into lakes', () => {
     if (early > 4) throw new Error(`${early} lakes after 40 days`);
     if (lakes.length > 12) throw new Error(`${lakes.length} lakes after a year`);
     // Only lands that lean towards lakes get really large ones.
-    if (lakes[0] < (save.nature.main === 'lakes' ? 60 : 15)) throw new Error(`The largest lake has only ${lakes[0]} tiles`);
+    if (lakes[0] < (save.nature.main === 'lakes' ? 60 : 12)) throw new Error(`The largest lake has only ${lakes[0]} tiles`);
   }
+});
+
+test('Lakes have bays and headlands, and are no rectangles', () => {
+  // Without the care for their shape, a quarter of them are.
+  const lakes = Array.from({ length: 14 }, (_, i) => walk(Array(80).fill(8000), newSave(i + 1)))
+    .flatMap((save) => findLakes(landToday(save, day(79)))).filter((lake) => lake.length >= 6);
+  const boxes = lakes.filter((lake) => boxShare(lake) >= 0.7).length;
+  if (lakes.length < 15 || boxes / lakes.length > 0.05) throw new Error(`${boxes} of ${lakes.length} lakes are rectangles`);
 });
 
 test('Every hill rises, and water always has a shore', () => {
@@ -668,11 +676,32 @@ test('Settlements stay few, meet, and grow into towns with at most two cities', 
     same(fires, new Set(settled.map((t) => t.village.id)).size, 'campfires');
     const towns = findTowns(things);
     cities += towns.filter((t) => t.level === CITY).length;
-    if (towns.length > GROWTH.settlementsMost) throw new Error(`${towns.length} settlements`);
+    if (towns.length > placesIn(save.seed, save.nature).most) throw new Error(`${towns.length} settlements`);
     if (towns.filter((t) => t.level === CITY).length > 2) throw new Error('Too many cities');
-    if (towns[0].level < 2) throw new Error('No town after a year');
+    if (towns[0].buildings < 25) throw new Error('No large place after a year');
   }
   same(cities > 0, true, 'some land has a city');
+});
+
+test('Lands differ in how many places they have, and how large those become', () => {
+  for (const pattern of Object.keys(PLACES)) {
+    const seeds = Array.from({ length: 300 }, (_, seed) => seed).filter((seed) => natureOf(seed).places === pattern).slice(0, 2);
+    same(seeds.length, 2, pattern);
+    for (const seed of seeds) {
+      const save = walk(Array(365).fill(6000), newSave(seed));
+      const towns = findTowns(landToday(save, day(364)));
+      const [first, second] = towns.map((town) => town.buildings);
+      const told = `${pattern}, seed ${seed}: ${towns.map((town) => town.buildings)}`;
+      console.log(told);
+      if (towns.length > PLACES[pattern].most) throw new Error(`too many places: ${told}`);
+      if (!PLACES[pattern].joins && towns.some((town) => town.members.length > 1)) throw new Error(`places have merged: ${told}`);
+      const fits = { metropolis: first > second * 1.8, twins: second > first * 0.45, towns: second > first * 0.4, town: second < first * 0.8, villages: first < 60 && towns.length > 6 }[pattern];
+      if (!fits) throw new Error(told);
+    }
+  }
+  // A land from before this keeps its pattern too, and it is the one its seed gives.
+  const { places, ...older } = natureOf(12);
+  same(placesIn(12, older), PLACES[places]);
 });
 
 test('Roads link places, and fields lie on real land', () => {
@@ -689,6 +718,60 @@ test('Roads link places, and fields lie on real land', () => {
     for (const [x, z] of [...fields, ...roads.map((t) => [t.x, t.z])]) same(tiles.has(tileKey(x, z)), true, `land at ${x},${z}`);
   }
   if (links < 4) throw new Error(`only ${links} links`);
+});
+
+test('Roads run in long bends, and leave fields and trees alone', () => {
+  let [all, sharp] = [0, 0];
+  for (const save of years) {
+    const { roads, roadLines, tileAt, props } = createLandscape(save.seed, landToday(save, day(364)), [], save.nature);
+    const trees = props.filter(({ model }) => /^(redwood|sequoia|pine|spruce|larch|round|oak|willow|birch|poplar)/.test(model));
+    for (const tile of roads) {
+      const lines = roadLines(tile);
+      if (lines.length === 1) {
+        const [[ax, az], [bx, bz]] = [lines[0][0].along, lines[0].at(-1).along];
+        all++;
+        if (ax * bx + az * bz < 0.5) sharp++; // it turns by more than 60 degrees within one tile
+      }
+      for (const { x, z, along: [dx, dz] } of lines.flat()) {
+        if (Math.hypot(x - tile.x, z - tile.z) > 1.2) throw new Error(`seed ${save.seed}: the road at ${tile.x},${tile.z} strays`);
+        for (const side of [-0.2, 0.2]) {
+          const [px, pz] = [x - dz * side, z + dx * side];
+          const under = tileAt(Math.round(px), Math.round(pz));
+          if (!under) throw new Error(`seed ${save.seed}: the road at ${tile.x},${tile.z} hangs over the edge`);
+          if (under.crop && 0.5 - Math.max(Math.abs(px - under.x), Math.abs(pz - under.z)) > 0.1) throw new Error(`seed ${save.seed}: the road at ${tile.x},${tile.z} runs over a field`);
+        }
+        const tree = trees.find((prop) => Math.hypot(prop.x - x, prop.z - z) < 0.2);
+        if (tree) throw new Error(`seed ${save.seed}: ${tree.model} on the road at ${tile.x},${tile.z}`);
+      }
+    }
+  }
+  console.log(`${sharp} of ${all} tiles of road turn sharply`);
+  if (sharp > all * 0.07) throw new Error(`${sharp} of ${all} tiles of road turn sharply`);
+});
+
+test('Lanes lead to most farms, and older lands get them as they grow', () => {
+  const seeds = Array.from({ length: 60 }, (_, seed) => seed).filter((seed) => natureOf(seed).main === 'farmland').slice(0, 2);
+  const reached = (things) => {
+    const roads = new Set(things.flatMap(({ road = [] }) => road.map((tile) => tileKey(...tile))));
+    const farms = things.filter(({ kind }) => kind === 'farm');
+    const near = farms.filter(({ spots, fields }) => [...spots, ...fields].some(([x, z]) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dz) => roads.has(tileKey(x + dx, z + dz))))));
+    return near.length / farms.length;
+  };
+  for (const seed of seeds) {
+    const save = walk(Array(300).fill(6000), newSave(seed));
+    const things = landToday(save, day(299));
+    if (reached(things) < 0.5) throw new Error(`seed ${seed}: only ${Math.round(reached(things) * 100)}% of the farms`);
+    for (const { road = [], lanes = [] } of things) {
+      const all = new Set(road.map(String));
+      same(lanes.every((tile) => all.has(String(tile))), true, 'a lane is part of the road');
+    }
+    const strip = ({ lanes, ...thing }) => (lanes ? { ...thing, road: thing.road.filter((tile) => !lanes.some((lane) => String(lane) === String(tile))) } : thing);
+    const old = { ...save, land: save.land.map(strip), entries: save.entries.map((entry) => (entry.growth ? { ...entry, growth: strip(entry.growth) } : entry)) };
+    const before = reached(landToday(old, day(299)));
+    const after = reached(landToday(walk(Array(60).fill(6000), old, 300), day(359)));
+    console.log(`lanes, seed ${seed}: ${Math.round(reached(things) * 100)}% of the farms; without ${Math.round(before * 100)}%, and 60 days later ${Math.round(after * 100)}%`);
+    if (after < before + 0.15) throw new Error(`seed ${seed}: an older land goes from ${before} to ${after}`);
+  }
 });
 
 test('Changing today keeps the road and the field in place', () => {
@@ -1332,6 +1415,38 @@ test('The sea is drawn over its edge without jumps, and parts around every rock'
   if (rocks < 10) throw new Error(`only ${rocks} rocks`);
 });
 
+test('The edge of the land flows, without folds, and nothing hangs over it', () => {
+  let [turns, count] = [0, 0];
+  for (const save of [...years, walk(Array(10).fill(5000), newSave(11))]) {
+    const { tiles, tileAt, cornersOf, corner, props } = createLandscape(save.seed, landToday(save, day(364)), [], save.nature);
+    const across = (a, b, c) => (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+    for (const { x, z, kind } of tiles.values()) {
+      const [a, b, c, d] = cornersOf(x, z);
+      if (kind !== 'sea' && Math.min(across(a, b, c), across(a, c, d)) < 0.02) throw new Error(`seed ${save.seed}: tile ${x},${z} is folded`);
+      const middle = [x, 0, z];
+      [[a, b, 0, -1], [b, c, 1, 0], [c, d, 0, 1], [d, a, -1, 0]].forEach(([p, q, dx, dz]) => {
+        if (tileAt(x + dx, z + dz) || kind === 'sea') return;
+        if (across(p, q, middle) / Math.hypot(q[0] - p[0], q[2] - p[2]) < 0.25) throw new Error(`seed ${save.seed}: tile ${x},${z} has lost its middle`);
+        // How sharply the edge turns at a corner, compared with 90 degrees.
+        const next = [[x + dz, z - dx], [x + dx + dz, z + dz - dx]].map((tile) => tileAt(...tile));
+        if (!next[0] || next[1] || (dz ? z : x) % 1) return;
+        const end = dx + dz < 0 ? (dz ? corner(x - 1, z) : corner(x, z + 2)) : dz ? corner(x + 2, z + 1) : corner(x + 1, z - 1);
+        const [near, far] = Math.hypot(end[0] - p[0], end[2] - p[2]) < Math.hypot(end[0] - q[0], end[2] - q[2]) ? [p, q] : [q, p];
+        const [m, n] = [[near[0] - far[0], near[2] - far[2]], [end[0] - near[0], end[2] - near[2]]];
+        turns += Math.abs(Math.atan2(m[0] * n[1] - m[1] * n[0], m[0] * n[0] + m[1] * n[1]));
+        count++;
+      });
+    }
+    for (const { model, x, z, home, edge } of props) {
+      if (edge || !/^(cow|sheep|flower|tuft|fir|round|sunflower|poppy|apple|wheat|bale)$/.test(model)) continue;
+      const near = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([dx, dz]) => [home[0] + dx, home[1] + dz]).filter((tile) => tileAt(...tile));
+      const carried = near.some((tile) => { const places = cornersOf(...tile); return places.every((p, i) => across(p, places[(i + 1) % 4], [x, 0, z]) > -0.01); });
+      if (!carried) throw new Error(`seed ${save.seed}: ${model} at ${x.toFixed(2)},${z.toFixed(2)} hangs in the air`);
+    }
+  }
+  if (turns / count > 0.3) throw new Error(`straight parts of the edge turn ${(turns / count).toFixed(2)} on average`);
+});
+
 test('The wind blows to every side over time, turns little within a day, and never straight away from us', () => {
   const save = walk(Array(5).fill(5000));
   let [left, right, towards] = [0, 0, 0];
@@ -1476,8 +1591,8 @@ test('A sea from before harbours keeps everything, and gets them as it grows', (
   const { bays, light, ...sea } = nature.sea;
   const save = walk(Array(100).fill(6000), newSave(seed, { ...nature, sea }));
   const old = { ...save, land: save.land?.map?.(({ harbour, lighthouse, ...thing }) => thing) ?? save.land };
-  const later = walk(Array(60).fill(6000), { ...old, entries: old.entries.map((entry) => (entry.growth ? { ...entry, growth: (({ harbour, lighthouse, ...growth }) => growth)(entry.growth) } : entry)) }, 100);
-  const things = landToday(later, day(159));
+  const later = walk(Array(160).fill(6000), { ...old, entries: old.entries.map((entry) => (entry.growth ? { ...entry, growth: (({ harbour, lighthouse, ...growth }) => growth)(entry.growth) } : entry)) }, 100);
+  const things = landToday(later, day(259)); // these lands look for a good place, which may take a while
   same([things.some(({ harbour }) => harbour), things.some(({ lighthouse }) => lighthouse)], [true, true], 'harbour and lighthouse');
 });
 

@@ -58,6 +58,9 @@ export function findTowns(land) {
   towns.forEach((town, rank) => {
     const level = GROWTH.townSizes.filter((size) => town.buildings >= size).length;
     town.level = rank < GROWTH.citiesMost ? level : Math.min(level, TOWN);
+    // How far its centre reaches: more in a large place than in one that has just become a town.
+    const usual = [1, 1, 60, 120][town.level];
+    town.core = town.level < TOWN ? 1 : Math.min(1.6, Math.max(0.75, Math.sqrt(town.buildings / usual)));
   });
   return towns;
 }
@@ -82,7 +85,7 @@ const WALLS = {
 // One building: its model, the colour of its walls, and its own proportions.
 // `number` is its place in the order its own settlement was built, so special
 // buildings stay where they are. `style` is one of HOUSES in settings.js.
-export function chooseBuilding(seed, { level, middle }, { x, z, number, main, large, tent, style }) {
+export function chooseBuilding(seed, { level, middle, core = 1 }, { x, z, number, main, large, tent, style }) {
   const luck = (salt) => randomAt(seed, x, z, salt);
   const away = distance(x, z, middle);
   const made = (kind) => {
@@ -100,10 +103,10 @@ export function chooseBuilding(seed, { level, middle }, { x, z, number, main, la
   if (main && level === CITY && number === 3) return made('clocktower');
   if (main && level >= TOWN && number === 2) return made('hall');
   // Windmills stand at the edge, where there is wind.
-  if (level >= VILLAGE && number % 12 === 6 && number < 40 && away >= [0, 2.5, 5, 7.5][level]) return made('windmill');
+  if (level >= VILLAGE && number % 12 === 6 && number < 40 && away >= [0, 2.5, 5, 7.5][level] * core) return made('windmill');
 
   const row = luck(94) < 0.4 ? 'shop' : 'row';
-  const edge = away + (luck(96) - 0.5) * 2.4; // old and new, high and low, mix where they meet
+  const edge = away / core + (luck(96) - 0.5) * 2.4; // old and new, high and low, mix where they meet
   if (level === CITY && edge < 3.9) return made('block');
   if (level === CITY && edge < 7) return made(row);
   if (level === TOWN && edge < 3.5) return made(row);
@@ -111,7 +114,7 @@ export function chooseBuilding(seed, { level, middle }, { x, z, number, main, la
 }
 
 // How far from the centre the streets are paved.
-export const pavedWithin = (level) => [0, 0, 5, 9][level];
+export const pavedWithin = ({ level, core }) => [0, 0, 5, 9][level] * core;
 
 // What is left of a building. `luck` picks one of two shapes.
 export function ruinOf(model, luck) {

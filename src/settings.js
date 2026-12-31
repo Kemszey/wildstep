@@ -38,26 +38,35 @@ export const GROWTH = {
   tilesPerLake: 400,
   lakesApart: 10,          // how far from other water a new pond tries to start
   lakesJoinWithin: 9,      // lakes this close grow towards each other
+  lakesWind: 3.2,          // how strongly the lie of the land pulls a lake into bays and arms (0 = round)
+  lakesBay: 3,             // how many tiles wide such a bay or arm is
+  lakesRound: 0.3,         // how strongly a lake stays together
+  lakesUnbox: 4,           // how strongly a lake avoids becoming a rectangle,
+  lakesShape: 60,          // up to this many tiles
+  lakesFill: 0.15,         // how gladly it fills corners
+  lakesPull: 2,            // how strongly lakes that are close grow towards each other
   lakeLarge: 45,           // from this many tiles, other lakes get their turn first
   // Settlements work like lakes: few of them, growing towards each other. Places
   // that meet become one, and that is how a town becomes a city.
-  settlementsAtFirst: 1,
-  tilesPerSettlement: 330, // one more settlement each time the land grows this much
-  settlementsMost: 6,
+  settlementsAtFirst: 1,   // how many more, and how large each becomes, is in PLACES
   settlementsApart: 12,    // how far from the others a new one tries to start
   townsJoinWithin: 14,     // places this close grow towards each other
-  largestFirst: 0.2,      // how much the largest place is preferred, from 0 to 1
   // Buildings needed to become a village, a town and a city.
-  townSizes: [7, 34, 100],
+  townSizes: [7, 34, 80],
   citiesMost: 2,
-  cityLarge: 150,          // from this many buildings, other places get their turn first
   // Roads link places that have houses, one stretch at a time, and never cross water.
   // Compared with 1 for grass: higher means a longer way round.
   roadCosts: { trees: 4.5, hill: 6, oldwood: 7, mountain: 14, marsh: 6, meadow: 1.5 },
   // Mountains and giant woods gather: one grows until it is large before the next begins,
   // and there is room for one more each time the land grows by `per` tiles.
   gather: { mountain: { large: 120, per: 900 }, oldwood: { large: 90, per: 1100 } },
+  roadWinds: 0.6,          // how much chance bends a road on its way
   roadLongest: 90,         // a place that is harder to reach than this gets no road
+  // Lanes: small ways to farms, fields, standing stones and the lighthouse. At most this many come with a
+  // settlement's growth, no harder to go than `longest`, and to this share of all such places.
+  lanes: { perDay: 2, longest: 22, share: 0.85, inTown: 6 },
+  // A second road between places that are this near, if the way by road is `detour` times as long.
+  shortcuts: { chance: 0.5, near: 22, detour: 2.4, longest: 45 },
   // Fields come with a settlement's growth, on plain grass near the houses.
   fieldChance: 0.75,
   fieldsPerBuilding: 1.3,
@@ -202,9 +211,9 @@ export const NATURE = {
   secondShare: 0.35,       // how much the second leaning counts, compared with the main one
   leans: {
     lakes: { name: 'Lakes', more: { water: 4, marsh: 1.6 }, growth: { tilesPerLake: 330, lakeLarge: 220, lakesJoinWithin: 12 } },
-    mountains: { name: 'Mountains', more: { mountain: 4.6, hill: 0.6 }, growth: { tilesPerLake: 900, tilesPerSettlement: 420, gather: { mountain: { large: 320, per: 500 }, oldwood: { large: 90, per: 1100 } } } },
+    mountains: { name: 'Mountains', more: { mountain: 4.6, hill: 0.6 }, growth: { tilesPerLake: 900, gather: { mountain: { large: 320, per: 500 }, oldwood: { large: 90, per: 1100 } } } },
     forest: { name: 'Forest', more: { trees: 3, oldwood: 2.6 }, growth: { tilesPerLake: 700, gather: { mountain: { large: 120, per: 900 }, oldwood: { large: 260, per: 700 } } } },
-    farmland: { name: 'Farmland', more: { farm: 3.2, meadow: 1.8, settlement: 0.6 }, growth: { tilesPerLake: 900, tilesPerSettlement: 280 } },
+    farmland: { name: 'Farmland', more: { farm: 3.2, meadow: 1.8, settlement: 0.6 }, growth: { tilesPerLake: 900 } },
   },
   // Each of these gathers on one side of the land: woods, mountains, and water.
   // Low hills stay out of it, because they would break up the mountains.
@@ -212,6 +221,35 @@ export const NATURE = {
   regionReach: 0.7,        // how far out that is: 1 is the edge
   strays: 0.22,            // the share that grows somewhere else
   mountainHeight: 8,     // how high the very widest mountains could get
+};
+
+// How people settle in a land. `shares` says how large each place becomes, compared with the first:
+// whoever has the least of its share is most likely to grow next. `more` makes building days more or
+// less common, `per` is how much land it takes for one more place, and `joins` lets places grow
+// towards each other until they are one. `apart` replaces `settlementsApart`. From `large` buildings on, other places get their turn first.
+// Saved by name, so never rename or remove any.
+export const PLACES = {
+  metropolis: { name: 'one great city', shares: [1, 0.14, 0.12, 0.1], per: 420, most: 5, more: 1.4, joins: true, large: 260 },
+  twins: { name: 'two cities', shares: [1, 0.85, 0.18, 0.14, 0.1], per: 330, most: 5, more: 1.6, apart: 24, large: 170 },
+  towns: { name: 'several towns', shares: [1, 0.8, 0.65, 0.5, 0.15, 0.1], per: 330, most: 6, more: 1, large: 120 },
+  town: { name: 'one large town and its villages', shares: [1, 0.36, 0.3, 0.24, 0.2, 0.15], per: 300, most: 6, more: 0.8, large: 130 },
+  villages: { name: 'many villages', shares: [1, 0.6, 0.55, 0.5, 0.5, 0.45, 0.45, 0.4, 0.4], per: 200, most: 9, more: 0.9, large: 80 },
+};
+// Which of them each kind of land has. Repeats are more common.
+export const PLACES_IN = {
+  lakes: ['metropolis', 'twins', 'twins', 'towns', 'towns', 'town', 'villages'],
+  mountains: ['metropolis', 'twins', 'towns', 'town', 'town', 'villages', 'villages'],
+  forest: ['metropolis', 'metropolis', 'twins', 'towns', 'town', 'town', 'villages'],
+  farmland: ['metropolis', 'twins', 'towns', 'towns', 'town', 'villages', 'villages'],
+};
+export const SETTLING = {
+  uneven: 0.3,             // how much the shares differ from land to land
+  luck: 1.2,               // chance, compared with the share, in who grows next
+  elsewhere: 0.35,         // how often the second place is the main one, and not the first
+  green: 6,                // tiles of open land that places like to keep between them, if they do not join
+  never: 3,                // and closer than this they never build
+  long: 0.8,               // how much longer than wide a place may get
+  uneasy: 2.2,             // how much its outline follows the lie of the land instead of a circle
 };
 
 // The trees of a land. Repeats are more common.
@@ -396,6 +434,15 @@ export const STAGE_LOOK = {
 export const LAND = {
   startRadius: 5,      // size of the first patch of grass, in tiles
   soilDepth: 1.1,
+  // The outer edge is evened out over this many corners each way, with these weights. `edgeFill` is how far
+  // it may reach out into a notch, `edgeCut` how far in at a corner that sticks out.
+  edgeReach: [0.95, 0.8, 0.6, 0.4, 0.2],
+  edgeFill: 0.65,
+  edgeCut: 0.36,
+  edgeRoom: 0.28, // ground that is always left between the middle of a tile and its open sides
+  roadSmooth: 24,          // how far the bends of a road are drawn out,
+  roadWander: 0.22,        // and how far it wanders to the side where it is straight
+  roadStray: 0.75,         // the furthest a road leaves the middle of its tiles, over open ground
   tuftsPerTile: 2.2,
   waterLevel: -0.13,
 };

@@ -1,5 +1,5 @@
 // Test mode only: a pretend date and time, pretend walkers, and what the rules say in words.
-import { NATURE, PLAY, SEA, SEASONS } from './settings.js';
+import { NATURE, PLAY, SEA, SEASONS, PLACES } from './settings.js';
 import { describe, natureOf } from './nature.js';
 import { addAnomaly, addDays, isLost, landToday, newSave, usualSteps } from './rules.js';
 import { realDay } from './clock.js';
@@ -110,6 +110,7 @@ export function setUpTestPanel({ store, clock }) {
           <option value="islands">A new land by the sea, with islands</option>
           <option value="rift">A new land with a rift</option>
           ${Object.entries(NATURE.leans).map(([key, { name }]) => `<option value="${key}">A new land with mostly ${name.toLowerCase()}</option>`).join('')}
+          ${Object.entries(PLACES).map(([key, { name }]) => `<option value="${key}">A new land with ${name}</option>`).join('')}
         </select>
         <div class="buttons">
           <button type="button" data-do="same">Same land</button>
@@ -280,7 +281,7 @@ export function setUpTestPanel({ store, clock }) {
     // Tries seeds until one gives the kind of land that was asked for.
     const lean = find('.lean').value;
     let seed;
-    do [seed] = crypto.getRandomValues(new Uint32Array(1)); while (lean && !(lean === 'rift' ? natureOf(seed).rift : lean in SEA.coasts ? natureOf(seed).sea?.coast === lean : natureOf(seed).main === lean));
+    do [seed] = crypto.getRandomValues(new Uint32Array(1)); while (lean && !(lean === 'rift' ? natureOf(seed).rift : lean in PLACES ? natureOf(seed).places === lean : lean in SEA.coasts ? natureOf(seed).sea?.coast === lean : natureOf(seed).main === lean));
     startOver(seed);
   });
   time.addEventListener('input', () => setTime(Number(time.value)));

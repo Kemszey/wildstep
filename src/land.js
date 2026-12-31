@@ -224,7 +224,7 @@ function drawGround(landscape, tiles, isShown, materials) {
       if (tileAt(tx, tz)) { inX += tx - x + 0.5; inZ += tz - z + 0.5; }
     }
     const length = Math.hypot(inX, inZ) || 1;
-    const deep = Math.max(LAND.soilDepth * (0.7 + randomAt(seed, x, z, 5) * 0.6), rift.rockAt(corner[0], corner[2]));
+    const deep = Math.max(LAND.soilDepth * (0.95 + 0.2 * Math.sin(x * 0.7 + z * 0.45 + 1.5 * Math.sin(z * 0.38)) + (randomAt(seed, x, z, 5) - 0.5) * 0.3), rift.rockAt(corner[0], corner[2]));
     return [corner[0] + (inX / length) * 0.35, corner[1] - liftOf(x, z) - deep, corner[2] + (inZ / length) * 0.35];
   };
   // The way out of the land at one of its corners, so that falling water has no gaps there.
@@ -464,7 +464,7 @@ function drawGround(landscape, tiles, isShown, materials) {
           // It shoots out a little, and ends in spray far below.
           const DROPS = salt ? 6 : 5;
           const [shoots, deep] = salt ? [0.26, 2.9] : [0.38, 2.3];
-          const [o, o2] = salt ? [outward(...places[side]), outward(...places[next])] : [[dx, dz], [dx, dz]];
+          const [o, o2] = [outward(...places[side]), outward(...places[next])]; // shared by neighbouring sides, so that no strand comes loose
           const ways = new Map([[s, i], [t, i + 1]].map(([at, n]) => [at, mix(o, o2, n / PARTS)]));
           const drop = (at, share) => { const { level, wet } = at; const [wx, wz] = ways.get(at); const far = shoots * Math.sqrt(share) - (salt ? 0.012 : 0.03); return [level[0] + wx * far, level[1] + (salt ? 0.005 : 0.02) - deep * share, level[2] + wz * far, wet]; };
           const hexAt = (at, share) => (salt ? mixHex(at.deep, mixHex(...COLOURS.seaFall, share), between(0, 0.22, share)) : mixHex(...COLOURS.fall, share));
@@ -519,13 +519,14 @@ function drawRoads({ roadLines, groundAt }, tiles, materials) {
     strips.look = STAGE_LOOK[tile.stage];
     strips.home = [tile.x, tile.z];
     const lines = roadLines(tile);
+    const wide = tile.lane ? 0.7 : 1; // lanes to farms are narrower
     lines.forEach((line, n) => {
       // Where roads meet, the tracks run together.
       const bands = lines.length === 1
         ? [[-0.23, -0.05, COLOURS.road], [-0.05, 0.05, COLOURS.roadMiddle], [0.05, 0.23, COLOURS.road]]
         : [[-0.23, 0, COLOURS.road], [0, 0.23, COLOURS.road]];
       const place = ({ x, z, along: [dx, dz] }, side) => {
-        const [px, pz] = [x - dz * side, z + dx * side];
+        const [px, pz] = [x - dz * side * wide, z + dx * side * wide];
         return [px, groundAt(px, pz) + 0.02 + n * 0.001, pz];
       };
       for (let i = 0; i < line.length - 1; i++) {
@@ -910,6 +911,19 @@ export function createLand(scene, seed, nature) {
       group.add(mesh);
       return { mesh, above, start: SHOW.glideSeconds + (i < flooded.length ? i : i < flooded.length + banks.length ? flooded.length / 2 : i - banks.length) * tileGap };
     });
+    // The old edge of the land stays until the new land beside it rises.
+    const moved = (a, b) => a.some((corner, i) => Math.hypot(corner[0] - b[i][0], corner[2] - b[i][2]) > 0.03);
+    const busy = new Set([...flooded, ...banks, ...ploughed, ...spread, ...rising].map(({ x, z }) => `${x},${z}`));
+    if (newTiles.length) {
+      for (const { x, z, kind } of current.tiles.values()) {
+        const was = before.tileAt(x, z);
+        if (!was || kind === 'sea' || busy.has(`${x},${z}`) || !moved(current.cornersOf(x, z), before.cornersOf(x, z))) continue;
+        const mesh = drawGround(before, [was], (tx, tz) => before.tileAt(tx, tz) !== undefined, plain);
+        mesh.position.y = 0.006;
+        group.add(mesh);
+        sinking.push({ mesh, above: 0.006, start: SHOW.glideSeconds });
+      }
+    }
     const moving = newTiles.length + flooded.length;
     const landed = SHOW.glideSeconds + moving * tileGap + (moving ? SHOW.riseSeconds * 0.6 : 0);
     // A new road is laid from one end to the other.

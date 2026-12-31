@@ -1,10 +1,10 @@
 // Decides where new land and features go. No drawing happens here.
 import { coastOf } from './coast.js';
-import { GROWTH, LAND, LIGHTHOUSE, RIVERS, SEA } from './settings.js';
+import { GROWTH, LAND, LIGHTHOUSE, RIVERS, SEA, SETTLING } from './settings.js';
 import { findTowns } from './towns.js';
 import { fieldCount, planCountry, takenTiles } from './country.js';
 import { planAnomaly } from './anomalies.js';
-import { growthIn, regionFor } from './nature.js';
+import { growthIn, placesIn, regionFor, shareOf } from './nature.js';
 import { courseOf } from './rift.js';
 import { landings, nearLight } from './harbours.js';
 
@@ -15,6 +15,17 @@ export function randomAt(seed, x, z, salt = 0) {
   h = Math.imul(h ^ (h >>> 13), 1103515245);
   h = Math.imul(h ^ (h >>> 16), 2246822519);
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+// Chance that changes slowly from place to place, from -1 to 1. `size` is how many tiles one change takes.
+// The pattern lies at an odd angle, so that it never follows the tiles.
+export function slowChance(seed, x, z, size, salt) {
+  const [px, pz] = [(x * 0.819 + z * 0.574) / size, (z * 0.819 - x * 0.574) / size];
+  const [cx, cz] = [Math.floor(px), Math.floor(pz)];
+  const ease = (t) => t * t * (3 - 2 * t);
+  const [u, v] = [ease(px - cx), ease(pz - cz)];
+  const at = (dx, dz) => randomAt(seed, cx + dx, cz + dz, salt);
+  return 2 * ((at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v) - 1;
 }
 
 export const tileKey = (x, z) => `${x},${z}`;
@@ -75,8 +86,9 @@ const middleOf = (tiles) => [
 // `extra` can make some starting places less wanted than others.
 // With `square`, the first four tiles form a square, which a hill needs to rise.
 // It spreads to places that `avoid` names only when there is no other room.
+// With `loose` it gets an uneven shape, for ponds.
 // The river is left out, also where it cannot be seen yet.
-function newTiles(seed, ground, day, count, near, scatter, { river, square = false, extra = () => 0, avoid = () => false }) {
+function newTiles(seed, ground, day, count, near, scatter, { river, square = false, loose = false, extra = () => 0, avoid = () => false }) {
   const edge = new Map();
   for (const key of ground) {
     const [x, z] = key.split(',').map(Number);
@@ -107,7 +119,8 @@ function newTiles(seed, ground, day, count, near, scatter, { river, square = fal
     // In a corner between the land and the river there may be no more room. Then it goes on elsewhere.
     if (!options.size) for (const key of edge.keys()) if (!taken.has(key)) options.set(key, 1);
     const next = best([...options].map(([key, touching]) => ({ tile: key.split(',').map(Number), touching })),
-      ({ tile, touching }) => distance(...tile, middle) - touching * 0.6 + randomAt(seed ^ day, ...tile, 201) * 0.3 + (avoid(...tile) ? 50 : 0));
+      ({ tile, touching }) => distance(...tile, middle) * (loose ? 0.7 : 1) - touching * (loose ? 0.2 : 0.6) + randomAt(seed ^ day, ...tile, 201) * (loose ? 1.5 : 0.3)
+        + (loose ? boxShare([...list, tile]) * GROWTH.lakesUnbox : 0) + (avoid(...tile) ? 50 : 0));
     list.push(next.tile);
     taken.add(tileKey(...next.tile));
   }
@@ -146,14 +159,25 @@ const buildingCount = (size) => (size < 0.7 ? 1 : size < 1.4 ? 2 : size < 2.3 ? 
 
 // Places for new buildings in a town, best first, or null if there is no room.
 // They may take plain grass, and new land beside it.
-function widenTown(seed, day, count, town, others, ground, used) {
+// It grows towards `goals` that are near, and keeps some open land between itself and `strangers`.
+function widenTown(seed, day, count, town, goals, strangers, ground, used) {
   const built = new Set(town.spots.map((spot) => tileKey(...spot)));
   const land = new Set(ground);
   // A small place is airy. A large one is built closer together.
   const spacing = Math.max(0, 0.9 - town.buildings * 0.04);
-  const toOther = ([x, z]) => others.reduce((least, spot) => Math.min(least, distance(x, z, spot)), Infinity);
-  const joining = Math.min(...town.spots.map(toOther)) <= GROWTH.townsJoinWithin;
+  const nearest = (list, x, z) => list.reduce((least, spot) => Math.min(least, distance(x, z, spot)), Infinity);
+  const joining = Math.min(...town.spots.map((spot) => nearest(goals, ...spot))) <= GROWTH.townsJoinWithin;
   const fires = town.members.map((member) => member.middle);
+
+  // No place is a circle: each is longer one way, and its outline follows the lie of the land.
+  const { id: first } = town.members[0];
+  const way = randomAt(seed, first, 0, 262) * Math.PI;
+  const long = Math.sqrt(1 + randomAt(seed, first, 0, 263) * SETTLING.long);
+  const away = (x, z) => {
+    const [dx, dz] = [x - town.middle[0], z - town.middle[1]];
+    return Math.hypot((dx * Math.cos(way) + dz * Math.sin(way)) / long, (dz * Math.cos(way) - dx * Math.sin(way)) * long)
+      - slowChance(seed, x, z, 4.5, 264) * SETTLING.uneasy;
+  };
 
   // Streets are kept open: one avenue through each campfire, and a street in
   // every fourth row. They are only built on when there is no other room.
@@ -170,7 +194,8 @@ function widenTown(seed, day, count, town, others, ground, used) {
         const tile = [x + dx, z + dz];
         const key = tileKey(...tile);
         // The green around each campfire stays open.
-        if (free.has(key) || used.has(key) || built.has(key) || fires.some((fire) => distance(...tile, fire) < 1.4)) continue;
+        if (free.has(key) || used.has(key) || built.has(key) || fires.some((fire) => distance(...tile, fire) < 1.4)
+          || nearest(strangers, ...tile) < SETTLING.never) continue;
         free.set(key, tile);
       }
     }
@@ -181,9 +206,10 @@ function widenTown(seed, day, count, town, others, ground, used) {
   while (spots.length < count) {
     const options = [...free].filter(([key, [x, z]]) => land.has(key)
       || SIDES.some(([dx, dz]) => land.has(tileKey(x + dx, z + dz))));
-    const next = best(options, ([, [x, z]]) => distance(x, z, town.middle)
+    const next = best(options, ([, [x, z]]) => away(x, z)
       + (onStreet(x, z) ? 8 : 0)
-      + (joining ? toOther([x, z]) * 0.6 : 0)
+      + (joining ? nearest(goals, x, z) * 0.6 : 0)
+      + 2.5 * Math.max(0, SETTLING.green - nearest(strangers, x, z))
       + randomAt(seed ^ day, x, z, 202) * 1.5
       + AROUND.filter(([dx, dz]) => built.has(tileKey(x + dx, z + dz))).length * spacing);
     if (!next) return null;
@@ -205,8 +231,8 @@ const occupied = (land, river) => {
 function planSettlement(seed, land, ground, day, nature, river) {
   const most = tileCount('settlement', GROWTH.largest);
   const towns = findTowns(land);
-  const allowed = Math.min(GROWTH.settlementsMost,
-    GROWTH.settlementsAtFirst + Math.floor(sizeOf(ground, river) / growthIn(nature).tilesPerSettlement));
+  const { most: mostPlaces, per, joins, large, apart = GROWTH.settlementsApart } = placesIn(seed, nature);
+  const allowed = Math.min(mostPlaces, GROWTH.settlementsAtFirst + Math.floor(sizeOf(ground, river) / per));
 
   if (towns.length >= allowed) {
     const count = buildingCount(GROWTH.largest);
@@ -215,16 +241,20 @@ function planSettlement(seed, land, ground, day, nature, river) {
     const used = { has: (key) => grown.has(key) || isLit(...key.split(',').map(Number)) };
     // Once there are enough cities, other places stop just before they become one.
     const citySize = GROWTH.townSizes.at(-1);
+    // How much of its share each place has. Whoever has the least is likely to be next.
+    // Villages that have met do not get more for it, or together they would rival the great city.
+    const filled = (town) => town.buildings / Math.max(...town.members.map(({ id }) => shareOf(seed, nature, id)));
+    const fullest = Math.max(1, ...towns.map(filled));
     const order = towns.filter((town, rank) => rank < GROWTH.citiesMost || town.buildings + count < citySize)
-      .map((town, rank) => ({
+      .map((town) => ({
         town,
-        wish: town.buildings >= GROWTH.cityLarge ? -town.buildings
-          : randomAt(seed ^ day, ...town.middle, 206) + (rank === 0 ? GROWTH.largestFirst : 0),
+        wish: town.buildings >= large ? -town.buildings
+          : randomAt(seed ^ day, ...town.middle, 206) * SETTLING.luck - filled(town) / fullest,
       })).sort((a, b) => b.wish - a.wish);
     for (const { town } of order) {
-      // Grows towards places it can join and towards its harbour, but leaves a finished city alone.
-      const others = [...towns.filter((other) => other !== town && other.buildings < GROWTH.cityLarge).flatMap((other) => other.spots), ...landings(land)];
-      const spots = widenTown(seed, day, count, town, others, ground, used);
+      // Grows towards its harbour, and towards places it can join if that is how people live here.
+      const beside = towns.filter((other) => other !== town).flatMap((other) => other.spots);
+      const spots = widenTown(seed, day, count, town, [...(joins ? beside : []), ...landings(land)], joins ? [] : beside, ground, used);
       if (!spots) continue;
       const { id, middle } = best(town.members, (member) => distance(...spots[0], member.middle));
       return { spots, base: 0, raise: newTiles(seed, ground, day, most, spots[0], 3, { river }), village: { id, middle } };
@@ -236,7 +266,7 @@ function planSettlement(seed, land, ground, day, nature, river) {
   const base = first ? 0 : GROWTH.newVillageTiles;
   const settled = towns.flatMap((town) => town.spots);
   const crowding = (x, z) => 1.5 * settled.reduce(
-    (worst, spot) => Math.max(worst, GROWTH.settlementsApart - distance(x, z, spot)), 0) + (isLit(x, z) ? 40 : 0);
+    (worst, spot) => Math.max(worst, apart - distance(x, z, spot)), 0) + (isLit(x, z) ? 40 : 0);
   const isLit = nearLight(land, LIGHTHOUSE.calm + 2, river);
   const raise = newTiles(seed, ground, day, base + most, [0, 0], 5, { river, extra: crowding });
   const plot = first ? [...createWorld(seed).tiles.values()].map(({ x, z }) => [x, z]) : raise.slice(0, base);
@@ -275,6 +305,22 @@ export function findLakes(land, wanted = 'water') {
   return lakes;
 }
 
+// How much of a lake is one plain rectangle, from 0 to 1.
+export function boxShare(tiles) {
+  const wet = new Set(tiles.map((tile) => tileKey(...tile)));
+  let largest = 0;
+  for (const [x, z] of tiles) {
+    let wide = Infinity;
+    for (let deep = 0; wet.has(tileKey(x, z + deep)); deep++) {
+      let n = 0;
+      while (n < wide && wet.has(tileKey(x + n, z + deep))) n++;
+      wide = n;
+      largest = Math.max(largest, wide * (deep + 1));
+    }
+  }
+  return largest / tiles.length;
+}
+
 // An ordered list of tiles that make a lake bigger, or null if it is hemmed in.
 // It may take plain grass as well as new land, but nothing that has grown.
 function widenLake(seed, day, count, lake, others, ground, blocked, joinWithin) {
@@ -284,21 +330,27 @@ function widenLake(seed, day, count, lake, others, ground, blocked, joinWithin) 
   const toOther = ([x, z]) => others.reduce((least, tile) => Math.min(least, distance(x, z, tile)), Infinity);
   const joining = Math.min(...lake.map(toOther)) <= joinWithin;
   const list = [];
+  const young = lake.length < GROWTH.lakesShape; // a large lake has its bays already
   while (list.length < count) {
-    const options = new Map(); // tile -> how much water it touches
+    const options = new Map(); // tile -> how much water is around it, corners included
     for (const [x, z] of [...lake, ...list]) {
       for (const [dx, dz] of SIDES) {
         const key = tileKey(x + dx, z + dz);
-        if (!water.has(key) && !blocked(x + dx, z + dz)) options.set(key, (options.get(key) ?? 0) + 1);
+        if (options.has(key) || water.has(key) || blocked(x + dx, z + dz)) continue;
+        options.set(key, AROUND.filter(([ax, az]) => water.has(tileKey(x + dx + ax, z + dz + az))).length);
       }
     }
     if (options.size === 0) return null;
     const next = best([...options].map(([key, touching]) => ({ tile: key.split(',').map(Number), key, touching })),
-      ({ tile, key, touching }) => distance(...tile, middle) * 0.3
-        + (list.length ? distance(...tile, middleOf(list)) * 0.7 : 0)
-        + (joining ? toOther(tile) * 0.9 : 0)
-        - touching * 0.6 - (ground.has(key) ? 0 : 0.6)
-        + randomAt(seed ^ day, ...tile, 204) * 0.8);
+      // The lie of the land decides where a lake likes to go, so it gets bays, arms and headlands
+      // of its own. Filling every corner first would make it a square.
+      ({ tile, key, touching }) => distance(...tile, middle) * GROWTH.lakesRound
+        + (list.length ? distance(...tile, middleOf(list)) * 0.3 : 0)
+        + (joining ? toOther(tile) * GROWTH.lakesPull : 0)
+        - Math.min(touching, 4) * GROWTH.lakesFill + (touching < 2 ? 0.7 : 0) - (ground.has(key) ? 0 : 0.6)
+        + (young ? boxShare([...lake, ...list, tile]) * GROWTH.lakesUnbox : 0)
+        - slowChance(seed, ...tile, GROWTH.lakesBay, 206) * GROWTH.lakesWind
+        + randomAt(seed ^ day, ...tile, 204) * 0.7);
     list.push(next.tile);
     water.add(next.key);
   }
@@ -349,7 +401,7 @@ function planWater(seed, land, ground, day, nature, river) {
   const crowding = (x, z) => 2 * water.reduce(
     (worst, tile) => Math.max(worst, GROWTH.lakesApart - distance(x, z, tile)), 0)
     + 5 * Math.max(0, SEA.beach + SEA.lakesApart + 1.5 + river.sea.inside(x, z)) + (isHigh(x, z) ? 40 : 0);
-  return { raise: newTiles(seed, ground, day, most, regionFor(seed, nature, 'water', day, sizeOf(ground, river)), 5, { river, extra: crowding, avoid: isHigh }) };
+  return { raise: newTiles(seed, ground, day, most, regionFor(seed, nature, 'water', day, sizeOf(ground, river)), 5, { river, loose: true, extra: crowding, avoid: isHigh }) };
 }
 
 // Mountains and giant woods. One place grows until it is large, and only then another
@@ -424,6 +476,7 @@ export function landUnder({ tiles }, before, river) {
 //          so a lost land fills up again from the middle before it gets any bigger.
 //          New land beside the river brings that part of the river with it, see rivers.js.
 //   road, fields: sometimes, with a settlement: tiles of older land, see country.js
+//   lanes: the tiles of that road that are only a small lane
 //   bridges: where that road crosses water, as [x, z, x, z] of the banks it joins
 //           A farm brings fields of its own, on new land.
 //   harbour, lighthouse: by the sea, with a settlement, see harbours.js
@@ -481,6 +534,7 @@ export function placeGrowth(seed, land, cleared, day, growth, nature = null) {
     ...(plan.village && { village: plan.village }),
     ...(plan.road && { road: plan.road }),
     ...(plan.bridges && { bridges: plan.bridges }),
+    ...(plan.lanes && { lanes: plan.lanes }),
     ...(plan.harbour && { harbour: plan.harbour }),
     ...(plan.lighthouse && { lighthouse: plan.lighthouse }),
     ...(kind === 'farm' && { fields: covered.slice(1) }),

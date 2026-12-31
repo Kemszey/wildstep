@@ -410,7 +410,7 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
       LIFE.heave.value += (high - LIFE.heave.value) * (1 - Math.exp(-seconds / (high > LIFE.heave.value ? 3 : 7)));
       hurried = (hurried + seconds * 0.55 * LIFE.heave.value) % 3600;
       LIFE.roll.value = LIFE.time.value + hurried;
-      drift = (drift + seconds * 0.006 * now.wind) % 1;
+      drift += seconds * 0.006 * now.wind; // never back to 0: each cloud has a speed of its own, and would jump
       LIFE.drift.value.addScaledVector(WIND, -seconds * 0.07 * now.wind);
     }
     const flashing = flash > 0.01 ? flash : 0;

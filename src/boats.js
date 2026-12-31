@@ -138,9 +138,11 @@ export function createFleet(random = Math.random) {
   // Another boat is in the way: go around it, or wait a little if there is no other way.
   function goAround(boat) {
     const others = [...boats.values()].filter((other) => other !== boat && other.doing !== 'moored');
+    // It stays well away from them. If it is closer than that already, it may still move further away.
+    const keeps = others.map((other) => [other, Math.min(BOATS.stopAt + 0.3, Math.hypot(other.x - boat.x, other.z - boat.z))]);
     const waters = new Set([...boat.waters].filter((key) => {
       const [x, z] = key.split(',').map(Number);
-      return others.every((other) => Math.hypot(other.x - x, other.z - z) > BOATS.stopAt + 0.3);
+      return keeps.every(([other, away]) => Math.hypot(other.x - x, other.z - z) > away);
     }));
     boat.tries = (boat.tries ?? 0) + 1;
     if (boat.tries > 2 && !others.some(({ doing }) => doing === 'yielding')) {
@@ -148,7 +150,10 @@ export function createFleet(random = Math.random) {
       boat.tries = 0;
       const from = nearestTo(boat.waters, boat.x, boat.z, 4);
       const { before, tiles } = reachFrom(waters, from);
-      const roomAt = ([x, z]) => others.reduce((least, other) => Math.min(least, Math.hypot(other.x - x, other.z - z)), 6) - Math.hypot(x - boat.x, z - boat.z) * 0.4 + random();
+      // Not in front of the pier of one that is out: when that one comes home, it would back into this one.
+      const inWay = ([x, z]) => others.some(({ berth }) => [0, 0.5, 1].some((t) => Math.hypot(
+        berth.x + (berth.approach[0] - berth.x) * t - x, berth.z + (berth.approach[1] - berth.z) * t - z) < 2));
+      const roomAt = ([x, z]) => others.reduce((least, other) => Math.min(least, Math.hypot(other.x - x, other.z - z)), 6) - Math.hypot(x - boat.x, z - boat.z) * 0.4 + random() - (inWay([x, z]) ? 8 : 0);
       const aside = tiles.slice(1).reduce((a, b) => (!a || roomAt(b) > roomAt(a) ? b : a), null);
       if (aside) Object.assign(boat, { goesHome: boat.doing === 'homing' || boat.goesHome, doing: 'yielding', path: pathTo(boat, aside, before, waters) });
       return;
@@ -212,10 +217,11 @@ export function createFleet(random = Math.random) {
     boat.way += Math.sign(turn) * Math.min(Math.abs(turn), seconds * (0.22 + 0.5 * Math.min(1, Math.abs(turn))));
     const pace = Math.min(away, boat.speed * seconds);
     const [x, z] = [boat.x + Math.cos(boat.way) * pace, boat.z + Math.sin(boat.way) * pace];
-    // Never closer to another boat than this. Only when they have waited for each other for long, they squeeze past.
-    const limit = BOATS.stopAt * (boat.stuck > 15 ? 0.6 : 1);
+    // Never closer to another boat than this. Only when they have waited for each other for long, they squeeze
+    // past, but not past one that is busy at a pier: that one does not look out for others.
     const blocked = !AT_PIER.includes(boat.doing) && [...boats.values()].some((other) => {
       if (other === boat || other.doing === 'moored') return false;
+      const limit = BOATS.stopAt * (boat.stuck > 15 && !AT_PIER.includes(other.doing) ? 0.6 : 1);
       const next = Math.hypot(other.x - x, other.z - z);
       return next < limit && next < Math.hypot(other.x - boat.x, other.z - boat.z);
     });

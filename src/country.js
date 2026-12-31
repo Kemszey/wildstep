@@ -4,8 +4,9 @@ import { BRIDGES, GROWTH } from './settings.js';
 import { riverOf } from './rivers.js';
 import { findTowns } from './towns.js';
 import { landings, planHarbour } from './harbours.js';
-import { randomAt, SIDES, tileKey } from './world.js';
+import { randomAt, SIDES, slowChance, tileKey } from './world.js';
 
+const SLANTED = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 const distance = (x, z, [cx, cz]) => Math.hypot(x - cx, z - cz);
 const keysOf = (tiles = []) => tiles.map((tile) => tileKey(...tile));
 
@@ -99,17 +100,16 @@ export function countNetworks(land, river = riverOf(null)) {
   return new Set(towns.map((_, i) => townNetwork(i))).size;
 }
 
-// The easiest way to a place that no road reaches yet, or an empty list. It goes round
-// water where it can. Otherwise it crosses in a straight line, on a bridge.
-function planRoad(seed, land, ground, building, river, harbour) {
-  const nothing = { road: [], bridges: [] };
+// The roads that come with a day's growth: first one to a place that no road reaches yet. If there
+// is none, sometimes one that saves a long way round. And then lanes to farms, fields and other places.
+// A road goes round water where it can. Otherwise it crosses in a straight line, on a bridge.
+function planRoads(seed, land, ground, day, building, river, harbour) {
+  const plan = { road: [], bridges: [], lanes: [] };
   // A harbour is a place to reach as well.
   const towns = [...findPlaces(land, river), ...landings([...land, { harbour }]).map((tile) => ({ spots: [tile], middle: tile, landing: tile }))];
-  if (towns.length < 2) return nothing;
+  if (!towns.length) return plan;
   const roads = new Map(land.flatMap(({ road = [] }) => road.map((tile) => [tileKey(...tile), tile])));
-  const { townNetwork, roadNetwork } = findNetworks(towns, roads);
-  const networks = [...new Set(towns.map((_, i) => townNetwork(i)))];
-  if (networks.length < 2) return nothing;
+  let onRoad = 0.2; // what it costs to follow a road that is already there
 
   const wet = new Set(land.filter(({ kind }) => kind === 'water').flatMap(({ spots }) => keysOf(spots)));
   const isWet = (key) => wet.has(key) || (ground.has(key) && river.has(key));
@@ -122,12 +122,17 @@ function planRoad(seed, land, ground, building, river, harbour) {
     if (kind === 'trees' && size >= 2) passing.set(tileKey(...spots[0]), Infinity); // a giant tree
     for (const key of [...keysOf(fields), ...keysOf(anomaly?.tiles)]) passing.set(key, Infinity);
   }
+  const known = new Map();
   const costOf = (x, z) => {
     const key = tileKey(x, z);
+    if (roads.has(key) && ground.has(key) && !isWet(key)) return onRoad;
+    if (!known.has(key)) known.set(key, findCost(x, z, key));
+    return known.get(key);
+  };
+  const findCost = (x, z, key) => {
     if (!ground.has(key) || isWet(key)) return Infinity;
-    if (roads.has(key)) return 0.2;
     const beside = SIDES.map(([dx, dz]) => tileKey(x + dx, z + dz));
-    return (passing.get(key) ?? 1) + randomAt(seed, x, z, 210) * 0.9 // winds a little
+    return (passing.get(key) ?? 1) + (1 + slowChance(seed, x, z, 4.5, 210)) * GROWTH.roadWinds // long bends, not small zigzags
       + (beside.some((side) => !ground.has(side)) ? 1.5 : 0)          // keeps off the edge
       + (beside.some((side) => roads.has(side)) ? 0.6 : 0);           // does not run beside another road
   };
@@ -145,7 +150,7 @@ function planRoad(seed, land, ground, building, river, harbour) {
     }
     if (!over.length || costOf(cx, cz) === Infinity) return null;
     const old = over.filter((tile) => roads.has(tileKey(...tile))).length;
-    if (old === over.length) return { end: [cx, cz], over, cost: 0.2 * old + costOf(cx, cz) };
+    if (old === over.length) return { end: [cx, cz], over, cost: onRoad * old + costOf(cx, cz) };
     const middle = [(x + cx) / 2, (z + cz) / 2];
     if (old || have.some((place) => distance(...place, middle) < BRIDGES.apart)) return null;
     return { end: [cx, cz], over, cost: BRIDGES.cost + BRIDGES.costPerTile * over.length + costOf(cx, cz) };
@@ -155,8 +160,9 @@ function planRoad(seed, land, ground, building, river, harbour) {
     .filter((tile) => costOf(...tile) < Infinity)
     .map((tile) => ({ tile, extra: Math.min(16, distance(...tile, middle) * 1.3) }));
 
-  for (const from of networks) {
-    const goals = new Map();
+  // The easiest way from one of the `begins` to one of the `goals`, or null. Both are maps of tiles,
+  // with what it costs to begin or end there.
+  const findWay = (begins, goals, longest) => {
     const costs = new Map();
     const cameFrom = new Map(); // tile -> the ones before it, the last first
     const queue = new Queue();
@@ -166,26 +172,15 @@ function planRoad(seed, land, ground, building, river, harbour) {
       costs.set(key, cost);
       queue.add(cost, tile);
     };
-    towns.forEach((town, i) => {
-      for (const { tile, extra } of gates(town)) {
-        const key = tileKey(...tile);
-        if (townNetwork(i) === from) begin(tile, extra);
-        else goals.set(key, Math.min(goals.get(key) ?? Infinity, extra));
-      }
-    });
-    for (const [key, tile] of roads) {
-      if (isWet(key)) continue; // no turning on a bridge
-      if (roadNetwork(key) === from) begin(tile, 0);
-      else goals.set(key, 0);
-    }
+    for (const { tile, extra } of begins.values()) begin(tile, extra);
 
-    let [end, least] = [null, GROWTH.roadLongest];
+    let [end, least] = [null, longest];
     while (queue.items.length) {
       const { cost, value: [x, z] } = queue.take();
       if (cost >= least) break;
       const here = tileKey(x, z);
       if (cost > costs.get(here)) continue;
-      if (goals.has(here) && cost + goals.get(here) < least) [end, least] = [[x, z], cost + goals.get(here)];
+      if (goals.has(here) && cost + goals.get(here).extra < least) [end, least] = [[x, z], cost + goals.get(here).extra];
       for (const [dx, dz] of SIDES) {
         const crossing = crossingFrom([x, z], [dx, dz]);
         const next = crossing?.end ?? [x + dx, z + dz];
@@ -196,10 +191,27 @@ function planRoad(seed, land, ground, building, river, harbour) {
         cameFrom.set(key, [...(crossing?.over ?? []).reverse(), [x, z]]);
         queue.add(total, next);
       }
+      // Slanting over the land, by way of the easier of the two tiles beside it. So a road runs
+      // straight to where it is going, instead of along the rows of tiles.
+      for (const [dx, dz] of SLANTED) {
+        const next = [x + dx, z + dz];
+        const side = costOf(x + dx, z) <= costOf(x, z + dz) ? [x + dx, z] : [x, z + dz];
+        const total = cost + (costOf(...side) + costOf(...next)) * 0.71;
+        const key = tileKey(...next);
+        if (!(total < (costs.get(key) ?? Infinity))) continue;
+        costs.set(key, total);
+        cameFrom.set(key, [side, [x, z]]);
+        queue.add(total, next);
+      }
     }
-    if (!end) continue;
+    if (!end) return null;
     const path = [end];
     for (let before; (before = cameFrom.get(tileKey(...path[0])));) path.unshift(...before.reverse());
+    // It never comes back to the same tile.
+    for (let i = 0; i < path.length; i++) {
+      const again = path.findLastIndex((tile) => tileKey(...tile) === tileKey(...path[i]));
+      if (again > i) path.splice(i, again - i);
+    }
     // Each new bridge is saved as the two tiles of land it joins.
     const bridges = [];
     path.forEach((tile, i) => {
@@ -209,9 +221,117 @@ function planRoad(seed, land, ground, building, river, harbour) {
       while (isWet(tileKey(...path[last + 1]))) last++;
       bridges.push([...path[i - 1], ...path[last + 1]]);
     });
-    return { road: path.filter((tile) => !roads.has(tileKey(...tile))), bridges };
+    const road = path.filter((tile) => !roads.has(tileKey(...tile)));
+    return { road, bridges, end, joins: road.length < path.length }; // `joins`: it begins at an older road
+  };
+  const mark = (map, tile, extra) => {
+    const key = tileKey(...tile);
+    if (extra < (map.get(key)?.extra ?? Infinity)) map.set(key, { tile, extra });
+  };
+  const lay = ({ road, bridges }) => {
+    plan.road.push(...road);
+    plan.bridges.push(...bridges);
+    for (const tile of road) roads.set(tileKey(...tile), tile);
+    for (const [ax, az, bx, bz] of bridges) have.push([(ax + bx) / 2, (az + bz) / 2]);
+    known.clear();
+  };
+
+  // A place that no road reaches yet.
+  const { townNetwork, roadNetwork } = findNetworks(towns, roads);
+  const networks = [...new Set(towns.map((_, i) => townNetwork(i)))];
+  for (const from of networks.length > 1 ? networks : []) {
+    const [begins, goals] = [new Map(), new Map()];
+    towns.forEach((town, i) => {
+      for (const { tile, extra } of gates(town)) mark(townNetwork(i) === from ? begins : goals, tile, extra);
+    });
+    // No turning on a bridge.
+    for (const [key, tile] of roads) if (!isWet(key)) mark(roadNetwork(key) === from ? begins : goals, tile, 0);
+    const found = findWay(begins, goals, GROWTH.roadLongest);
+    if (found) { lay(found); break; }
   }
-  return nothing;
+
+  // Two places that are near, but where the way by road is much longer.
+  function findShortcut() {
+    const { near, detour, longest } = GROWTH.shortcuts;
+    const inside = new Set(towns.flatMap(({ spots }) => spots.flatMap(([x, z]) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dz) => tileKey(x + dx, z + dz))))));
+    const pairs = [];
+    towns.forEach((a, i) => {
+      // How far everything is from here, along roads and through towns.
+      const far = new Map(a.spots.map((spot) => [tileKey(...spot), 0]));
+      const queue = [...a.spots];
+      for (let n = 0; n < queue.length; n++) {
+        const [x, z] = queue[n];
+        for (const [dx, dz] of SIDES) {
+          const key = tileKey(x + dx, z + dz);
+          if (far.has(key) || !(roads.has(key) || (inside.has(key) && ground.has(key) && !isWet(key)))) continue;
+          far.set(key, far.get(tileKey(x, z)) + 1);
+          queue.push([x + dx, z + dz]);
+        }
+      }
+      for (const b of towns.slice(i + 1)) {
+        const straight = b.spots.reduce((least, [x, z]) => a.spots.reduce((l, spot) => Math.min(l, distance(x, z, spot)), least), Infinity);
+        const byRoad = b.spots.reduce((least, spot) => Math.min(least, far.get(tileKey(...spot)) ?? Infinity), Infinity);
+        if (straight > 2 && straight < near && byRoad > straight * detour + 6) pairs.push({ a, b, straight });
+      }
+    });
+    onRoad = 0.7; // or it would only follow the long way round
+    let found = null;
+    for (const { a, b } of pairs.sort((p, q) => p.straight - q.straight).slice(0, 3)) {
+      const [begins, goals] = [new Map(), new Map()];
+      for (const { tile, extra } of gates(a)) mark(begins, tile, extra * 0.5);
+      for (const { tile, extra } of gates(b)) mark(goals, tile, extra * 0.5);
+      const way = findWay(begins, goals, longest);
+      if (way?.road.length > 2) { found = way; break; }
+    }
+    onRoad = 0.2;
+    return found;
+  }
+  if (!plan.road.length && randomAt(seed, day, 0, 213) < GROWTH.shortcuts.chance) {
+    const found = findShortcut();
+    if (found) lay(found);
+  }
+
+  // Lanes: short ways from a road, or from inside a town, to a farm, a field, standing stones or the lighthouse.
+  const { perDay, longest, share, inTown } = GROWTH.lanes;
+  const isReached = ([x, z]) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dz) => roads.has(tileKey(x + dx, z + dz))));
+  const homes = new Set(towns.flatMap(({ spots }) => keysOf(spots)));
+  const atHome = ([x, z]) => SIDES.some(([dx, dz]) => homes.has(tileKey(x + dx, z + dz)));
+  const places = land.flatMap(({ kind, spots, fields = [], anomaly, lighthouse }) => [
+    ...(kind === 'farm' ? [{ first: spots[0], tiles: [spots[0], ...fields] }] : fields.length ? [{ first: fields[0], tiles: fields, beside: true }] : []),
+    ...(anomaly?.kind === 'stones' ? [{ first: anomaly.at, tiles: anomaly.tiles }] : []),
+    ...(lighthouse ? [{ first: lighthouse.map(Math.round), tiles: tilesAround(lighthouse) }] : []),
+  ]).filter(({ first, tiles, beside }) => randomAt(seed, ...first, 214) < share && !(beside && tiles.some(atHome)));
+  const nextDoor = new Set(); // so near to a house that a lane would only be a crumb
+  // Where many are waiting, as in a land from before there were lanes, more come at once.
+  const most = perDay + Math.min(3, Math.floor(places.filter(({ tiles }) => !tiles.some(isReached)).length / 12));
+  for (let laid = 0, tries = 0; laid < most && tries < most + 6; tries++) {
+    const goals = new Map();
+    for (const place of places) {
+      const { first, tiles } = place;
+      if (nextDoor.has(place) || tiles.some(isReached)) continue;
+      for (const tile of tiles) for (const [dx, dz] of SIDES) {
+        const end = [tile[0] + dx, tile[1] + dz];
+        // To the door of the house if it can.
+        if (costOf(...end) < Infinity) mark(goals, end, tile[0] === first[0] && tile[1] === first[1] ? 0 : 2.5);
+      }
+    }
+    if (!goals.size) break;
+    const begins = new Map();
+    for (const [key, tile] of roads) if (!isWet(key)) mark(begins, tile, 0);
+    // From the middle of a town rather than from its edge, so that there are ways through it as well.
+    for (const town of towns) for (const { tile, extra } of gates(town)) mark(begins, tile, Math.min(inTown, extra * 0.6));
+    const found = findWay(begins, goals, longest);
+    if (!found?.road.length) break;
+    if (found.road.length < 4 && !found.joins) {
+      const [x, z] = found.end;
+      for (const place of places) if (place.tiles.some(([px, pz]) => Math.abs(px - x) + Math.abs(pz - z) === 1)) nextDoor.add(place);
+      continue;
+    }
+    laid++;
+    lay(found);
+    plan.lanes.push(...found.road);
+  }
+  return plan;
 }
 
 // The most that a day's field could cover, row by row, or an empty list.
@@ -258,8 +378,8 @@ export const fieldCount = (size) => Math.round(GROWTH.tiles.field.fixed + GROWTH
 // The harbour, the road and the field that come with a settlement's growth.
 export function planCountry(seed, land, ground, day, { spots, village }, river) {
   const { harbour, lighthouse } = planHarbour(land, ground, river, spots);
-  const { road, bridges } = planRoad(seed, land, ground, spots, river, harbour);
+  const { road, bridges, lanes } = planRoads(seed, land, ground, day, spots, river, harbour);
   const taken = new Set([...takenTiles(land), ...keysOf(spots), ...keysOf(road)]);
   const fields = planField(seed, land, ground, day, village, taken, river);
-  return { ...(harbour && { harbour }), ...(lighthouse && { lighthouse }), ...(road.length && { road }), ...(bridges.length && { bridges }), ...(fields.length && { fields }) };
+  return { ...(harbour && { harbour }), ...(lighthouse && { lighthouse }), ...(road.length && { road }), ...(bridges.length && { bridges }), ...(lanes.length && { lanes }),...(fields.length && { fields }) };
 }
