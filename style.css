@@ -36,10 +36,13 @@
 }
 
 :root {
-  --gap: 30px;
+  /* All sizes of the buttons start here. */
+  --gap: 10px; /* to the edges of the screen, and between buttons and panels */
+  --tall: 54px; /* buttons, countdown and field */
   --top: max(var(--gap), env(safe-area-inset-top));
   --bottom: max(var(--gap), env(safe-area-inset-bottom));
-  --side: max(var(--gap), 50% - 165px);
+  --side: var(--gap);
+  --fifth: calc((100% - 2 * var(--side) - 4 * var(--gap)) / 5); /* one of the five columns that everything stands in */
   /* The user's colours (design/concept/design_reference.png). */
   --black: #000;
   --hover: #151515;
@@ -58,6 +61,14 @@
   --corner: 10px; /* every panel, button, field and picture; only thin bars, dots and tiny frames differ */
   --sheet: rgb(0 0 0 / 70%);
 }
+
+/* Wider than a phone: everything stays as wide as on the phone of the design, in the middle. */
+@media (min-width: 480px) {
+  :root {
+    --side: calc(50% - 185px);
+  }
+}
+
 html,
 body {
   margin: 0;
@@ -83,9 +94,9 @@ body {
   cursor: grabbing;
 }
 
-/* The main screen and the menu, as the user designed them for 390 x 844: 30 to the edges, 20
-   between the parts, buttons of 50 x 40, fields of 190. On wider screens everything stays 330
-   wide, in the middle. */
+/* The main screen and the menu, as the user designed them for 390 x 844: 10 to the edges and between
+   the parts. Both rows and the menu share five columns; the countdown and the field take three. So a
+   button is 66 x 54 there, and a little wider or narrower on other phones. */
 #edges,
 #shade {
   position: fixed;
@@ -120,6 +131,11 @@ body {
   top: var(--top);
 }
 
+#menu-open,
+#recentre {
+  width: var(--fifth);
+}
+
 #menu-open {
   left: var(--side);
 }
@@ -131,11 +147,13 @@ body {
 #menu {
   position: fixed;
   z-index: 2;
-  top: calc(var(--top) + 60px);
+  top: calc(var(--top) + var(--tall) + var(--gap));
   left: var(--side);
   right: var(--side);
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--gap);
   pointer-events: none;
 }
 
@@ -171,7 +189,7 @@ body {
 .knob,
 #countdown,
 #steps {
-  height: 40px;
+  height: var(--tall);
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -188,8 +206,6 @@ body {
   position: relative;
   display: grid;
   place-items: center;
-  flex: none;
-  width: 50px;
   color: var(--idle);
   cursor: pointer;
   touch-action: manipulation;
@@ -231,6 +247,13 @@ body {
   flex: none;
 }
 
+/* Icons in buttons: always the same height, each as wide as it is drawn. */
+.knob .icon,
+.big .icon {
+  width: auto;
+  height: 27px;
+}
+
 .knob:focus-visible,
 .bare:focus-visible,
 .big:focus-visible,
@@ -249,13 +272,11 @@ body {
 }
 
 #countdown {
-  left: 0;
-  right: 0;
-  width: min(190px, 100% - 200px);
-  margin: 0 auto;
-  font-size: 12.5px;
+  left: calc(var(--side) + var(--fifth) + var(--gap));
+  right: calc(var(--side) + var(--fifth) + var(--gap));
+  font-size: 16.5px;
   font-weight: 800;
-  line-height: 40px;
+  line-height: var(--tall);
   white-space: nowrap;
 }
 
@@ -267,10 +288,10 @@ body {
 .knob.due::after {
   content: '';
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 8px;
-  height: 8px;
+  top: 6px;
+  right: 6px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: var(--alert);
 }
@@ -279,13 +300,13 @@ body {
 .sheets {
   position: fixed;
   z-index: 2;
-  top: calc(var(--top) + 120px);
-  bottom: calc(var(--bottom) + 60px);
+  top: calc(var(--top) + 2 * (var(--tall) + var(--gap)));
+  bottom: calc(var(--bottom) + var(--tall) + var(--gap));
   left: var(--side);
   right: var(--side);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--gap);
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: var(--corner);
@@ -474,13 +495,13 @@ dialog :is(p, h2) {
 .tabs button {
   position: relative;
   flex: 1 0 auto;
-  height: 30px;
+  height: 40px;
   padding: 0;
   border: 0;
   border-radius: var(--corner);
   background: var(--sheet);
   color: var(--cream);
-  font: 600 12px/30px 'JetBrains Mono', ui-monospace, monospace;
+  font: 600 12px/40px 'JetBrains Mono', ui-monospace, monospace;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -491,7 +512,7 @@ dialog :is(p, h2) {
 .tabs button::after {
   content: '';
   position: absolute;
-  inset: -7px 0;
+  inset: -4px 0;
 }
 
 @media (hover: hover) {
@@ -730,7 +751,7 @@ dialog :is(p, h2) {
   display: grid;
   flex: 1;
   place-items: center;
-  height: 60px;
+  height: 70px;
   padding: 0;
   border: 0;
   border-radius: var(--corner);
@@ -847,22 +868,12 @@ dialog :is(p, h2) {
   margin-top: 20px;
 }
 
-#statistics,
-#guide,
-#photo {
-  gap: 10px;
-}
-
 /* A panel with its own buttons. */
 .part {
   display: flex;
   flex: none;
   flex-direction: column;
   gap: 10px;
-}
-
-#guide .reminder {
-  margin-bottom: 10px;
 }
 
 #photo .sheet {
@@ -902,7 +913,7 @@ dialog :is(p, h2) {
 
   #photo .actions {
     align-self: center;
-    width: 330px;
+    width: 370px;
   }
 }
 
@@ -934,7 +945,6 @@ dialog :is(p, h2) {
 @media (max-height: 790px) {
   #guide .reminder {
     order: 1;
-    margin-bottom: 0;
   }
 
   #guide:has(.tabs .lit) .reminder {
@@ -972,19 +982,18 @@ input {
 
 #entry {
   position: fixed;
-  left: 0;
-  right: 0;
+  left: var(--side);
+  right: var(--side);
   z-index: 2;
   bottom: var(--bottom);
-  width: min(330px, 100% - 2 * var(--gap));
-  margin: auto;
   /* The map can still be dragged in the gaps around the field. */
   pointer-events: none;
 }
 
 #entry .row {
-  display: flex;
-  gap: 20px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--gap);
 }
 
 #entry .row > * {
@@ -992,9 +1001,9 @@ input {
 }
 
 #steps {
-  flex: 1;
+  grid-column: span 3;
   min-width: 0;
-  font-size: 25px;
+  font-size: 33px;
   font-weight: 800;
 }
 
@@ -1037,7 +1046,8 @@ dialog::backdrop {
 /* Panels in the middle of the screen: the pop-ups, the welcome and the recommendation after it. The
    main screen stays visible behind a pop-up, but not behind the other two (welcoming). */
 .greeting {
-  width: min(330px, 100% - 2 * var(--gap));
+  width: calc(100% - 2 * var(--side));
+  max-width: none;
   padding: 0;
   outline: none;
   background: none;
@@ -1095,7 +1105,11 @@ dialog::backdrop {
 
 /* A little higher than the others, for a larger icon (the user's choice). */
 #welcome .big {
-  height: 70px;
+  height: 80px;
+}
+
+#welcome .big .icon {
+  height: 40px;
 }
 
 #welcome.leaving .big {
@@ -1131,7 +1145,7 @@ dialog::backdrop {
 }
 #testpanel {
   position: fixed;
-  top: calc(var(--top) + 54px);
+  top: calc(var(--top) + var(--tall) + var(--gap));
   left: calc(12px + env(safe-area-inset-left));
   width: 240px;
   box-sizing: border-box;
