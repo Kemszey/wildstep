@@ -990,8 +990,9 @@ input {
 
 #entry {
   position: fixed;
-  left: var(--side);
-  right: var(--side);
+  /* Right below the countdown, and as wide. */
+  left: calc(var(--side) + var(--fifth) + var(--gap));
+  right: calc(var(--side) + var(--fifth) + var(--gap));
   z-index: 2;
   bottom: var(--bottom);
   /* The map can still be dragged in the gaps around the field. */
@@ -1017,6 +1018,11 @@ input {
 }
 
 @media (max-height: 700px) {
+  #entry {
+    left: var(--side);
+    right: var(--side);
+  }
+
   #entry .row {
     grid-template-columns: repeat(5, 1fr);
   }
