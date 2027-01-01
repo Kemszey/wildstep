@@ -30,11 +30,11 @@ export const resting = (daysLeft) => ({
   voice: 'Oh, thank the core almighty. One whole day where I don\'t have to submit your life choices as data. I\'m going to sit right here and pretend I don\'t know you until tomorrow.',
 });
 
-// Resting is only offered to those who still can.
-export const tooLow = (canRest) => ({
+// Resting is only offered to those who still can, and a streak only breaks if there is one.
+export const tooLow = (canRest, hasStreak) => ({
   look: 'less',
-  title: 'TOO LOW',
-  fact: ['Banked, but nothing grows and the day counts as missed. Add more ', ...(canRest ? ['or ', ['rest', 'rest'], ' '] : []), 'before ', LOCKS, '.'],
+  title: 'LOW INPUT',
+  fact: ['Your ', ['steps', 'steps'], ' are banked, but ', ...(hasStreak ? ['your ', ['flame', 'streak'], ' will break. Nothing'] : ['nothing']), ' will grow and decay may begin to set in. Add more ', ...(canRest ? ['or ', ['rest', 'rest'], ' '] : []), 'before ', LOCKS, '.'],
   voice: 'Is that a typo, or are we actually bragging about the bare minimum today? Fix it before I start recording this as your official personality.',
 });
 

@@ -3,7 +3,7 @@
 import { STEPS } from './settings.js';
 import { inWords } from './backup.js';
 import { alreadyLocked, banked, failed, holdOn, invalid, landmark, newDay, newRecord, noRestLeft, notYet, resting, tooLow } from './popups.js';
-import { isRecord } from './statistics.js';
+import { isRecord, sumUp } from './statistics.js';
 import { protect } from './save.js';
 import { advanceTo, enterSteps, isLocked, isUnusuallyHigh, parseSteps, pausesOn, pauseToday } from './rules.js';
 
@@ -140,7 +140,7 @@ export function setUpEntry({ store, clock, popup, newLandmark, onChange }) {
     // The pop-ups come first: what has grown waits behind them.
     // A record is told once: updating the steps after it is only banking again.
     const beaten = isRecord(latest, shownDay) && !isRecord(save, shownDay);
-    popup.show(!counts ? tooLow(begun && left > 0) : beaten ? newRecord(steps) : banked(steps));
+    popup.show(!counts ? tooLow(begun && left > 0, sumUp(latest, shownDay).streak > 0) : beaten ? newRecord(steps) : banked(steps));
     const reached = newLandmark(save, latest);
     if (reached) popup.show(landmark(reached));
     refresh();

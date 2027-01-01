@@ -674,7 +674,7 @@ test('Every pop-up tells a fact, and only offers what is possible', () => {
   const factOf = ({ fact }) => fact.flatMap((piece) => (typeof piece === 'string' ? piece : piece[1])).join('').replace(/\s/g, ' ');
   const date = '1 May 2027';
   const all = [
-    POPUPS.banked(6200), POPUPS.newRecord(9000), POPUPS.resting(3), POPUPS.tooLow(true), POPUPS.landmark(LANDMARKS[0]), POPUPS.holdOn(50000),
+    POPUPS.banked(6200), POPUPS.newRecord(9000), POPUPS.resting(3), POPUPS.tooLow(true, true), POPUPS.landmark(LANDMARKS[0]), POPUPS.holdOn(50000),
     POPUPS.noRestLeft(date), POPUPS.notYet(), POPUPS.invalid(200000), POPUPS.newDay(), POPUPS.failed('It broke.'), POPUPS.alreadyLocked(),
   ];
   for (const message of all) {
@@ -684,7 +684,10 @@ test('Every pop-up tells a fact, and only offers what is possible', () => {
   same(withColours('Dug in [1930] in {Oz}, [2 km] deep.'), ['Dug in ', ['time', '1930'], ' in ', ['place', 'Oz'], ', ', ['time', '2 km'], ' deep.'], 'times, distances and places are coloured');
   same(factOf(POPUPS.banked(1)), '1 step banked. You can update them until 23:59.');
   same(factOf(POPUPS.resting(1)), 'Nothing lost, nothing gained. 1 rest day left. You can still bank steps today.');
-  same([true, false].map((canRest) => factOf(POPUPS.tooLow(canRest)).split('missed. ')[1]), ['Add more or rest before 23:59.', 'Add more before 23:59.']);
+  same([[true, true], [false, false]].map((both) => factOf(POPUPS.tooLow(...both))), [
+    'Your steps are banked, but your streak will break. Nothing will grow and decay may begin to set in. Add more or rest before 23:59.',
+    'Your steps are banked, but nothing will grow and decay may begin to set in. Add more before 23:59.',
+  ]);
   same(factOf(POPUPS.noRestLeft(date)), `You have 0 rest days left. New ones arrive on ${date}.`);
 });
 test('A full browser store changes nothing', () => {
