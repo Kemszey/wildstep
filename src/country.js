@@ -151,6 +151,8 @@ function planRoads(seed, land, ground, day, building, river, harbour) {
     if (!over.length || costOf(cx, cz) === Infinity) return null;
     const old = over.filter((tile) => roads.has(tileKey(...tile))).length;
     if (old === over.length) return { end: [cx, cz], over, cost: onRoad * old + costOf(cx, cz) };
+    if (overRift && river.rift.squareness([x, z], [cx, cz]) < BRIDGES.squareness) return null; // across the rift, never along it
+    if (!overRift && river.side(x, z) === river.side(cx, cz) && over.every((tile) => river.isStream(tileKey(...tile)))) return null; // over a bend, and back to the same bank
     const middle = [(x + cx) / 2, (z + cz) / 2];
     if (old || have.some((place) => distance(...place, middle) < BRIDGES.apart)) return null;
     return { end: [cx, cz], over, cost: BRIDGES.cost + BRIDGES.costPerTile * over.length + costOf(cx, cz) };

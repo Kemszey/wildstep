@@ -45,7 +45,7 @@ function isNeeded() {
 
 // In a low window, such as the browser of a phone, the reminder and a text do not fit together. There
 // the reminder stands in the place of the text until a tab is chosen (see the same height in style.css).
-const LOW = matchMedia('(max-height: 790px)');
+const LOW = matchMedia('(max-height: 880px)');
 
 export function setUpGuide() {
   const panel = document.getElementById('guide');

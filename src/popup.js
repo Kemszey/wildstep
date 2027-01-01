@@ -13,13 +13,13 @@ export function setUpPopup({ onClose }) {
   let isYes = false;
   let opened = 0;
 
-  function open({ look = '', title: heading, fact: facts, name: place = [], about: text = '', voice: words = '', onAnswer = null }) {
+  function open({ look = '', title: heading, fact: facts, name: place = [], about: text = [], voice: words = '', onAnswer = null }) {
     [title.className, title.textContent] = [look, heading];
     write(fact, ...facts);
     write(name, ...place);
-    write(about, text);
+    write(about, ...text);
     write(voice, words);
-    [name.hidden, about.hidden, voice.hidden] = [!place.length, !text, !words];
+    [name.hidden, about.hidden, voice.hidden] = [!place.length, !text.length, !words];
     [answer, isYes] = [onAnswer, false];
     buttons.hidden = !answer;
     dialog.classList.toggle('asking-this', Boolean(answer));

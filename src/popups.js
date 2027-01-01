@@ -3,7 +3,7 @@
 // The user wrote these texts (Notion, section 21), in the voice of the narrator (see narrator.js): do
 // not soften or explain them. `look` is the colour of the title; without one it is cream. The pieces
 // of a line are as in words.js. `\n` begins a new line.
-import { count, landmarkAt } from './words.js';
+import { count, landmarkAt, withColours } from './words.js';
 
 const pretty = (n) => n.toLocaleString('en-GB');
 const LOCKS = ['time', '23:59'];
@@ -45,7 +45,7 @@ export const landmark = (reached) => ({
   title: 'LANDMARK',
   fact: ['You reached a new landmark.'],
   name: landmarkAt(reached),
-  about: reached.text,
+  about: withColours(reached.text),
   voice: 'Look at you, forcing a permanent record into existence. I\'d clap, if I had hands and cared even slightly more than I\'m programmed to.',
 });
 

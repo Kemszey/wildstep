@@ -45,7 +45,7 @@ export function setUpBackup({ name, dayName, clock, test, isBusy, menu }) {
     find('.asking').hidden = !asks;
     find('.telling').hidden = asks;
     find('.yes').hidden = !asks;
-    find('.second h3').textContent = asks ? 'REPLACE?' : 'BACKUP';
+    find('.second h3').hidden = !asks; // the title above says what a message is about
     showSecond(true);
     find('.no').focus({ focusVisible: false });
   }

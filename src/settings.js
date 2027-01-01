@@ -197,6 +197,7 @@ export const AURORA = {
 export const BRIDGES = {
   longest: 6,              // tiles of water
   longestRift: 10,         // tiles of rift
+  squareness: 0.65,        // how directly it must cross the rift: 1 is right across, 0 is along it
   cost: 5,                 // compared with 1 for a tile of grass
   costPerTile: 2.5,
   apart: 5,                // no other bridge this close, unless the road is already there
@@ -588,8 +589,96 @@ export const STATISTICS = { metresPerStep: 0.75 };
 // from this many days of rest in a row. For neglect they follow the stages of DECAY.
 export const MOOD = { days: 15, changes: [0.15, 0.4], restDays: [2, 4] };
 
-// How the bar of today fills up, in seconds: each icon, and both stretches if they get full.
-export const TODAY = { icon: 0.6, stretches: [1.6, 2.2] };
+// The graph of Mood (moodline.js). Sizes in pixels, times in seconds.
+export const MOOD_LINE = {
+  side: 11,                // free room left and right of the days, so that no glow is cut off; as in style.css
+  top: 18,                 // from the edge of the picture to the best day,
+  foot: 8,                 // and from the floor of the graph to the lower edge
+  takes: 6,                // to draw the line through all days, once for each new day
+  least: 0.25,             // a short line takes less, but never less than this share
+  glide: 7,                // how quickly the light goes to a chosen day
+  line: 3,
+  point: 3.5,
+  colours: { more: [137, 172, 70], less: [181, 84, 84], rest: [93, 110, 199], neglect: [115, 85, 87], none: [48, 48, 48], light: [216, 200, 184] },
+};
+
+// The campfire of Today (campfire.js), which follows the number of steps. Every value was chosen by eye.
+export const CAMPFIRE = {
+  seconds: 16,             // to count up to the average, once a day; a small day takes less, a huge one up to 20
+  slowest: 0.03,           // speed of the number at the streak and at the average, where 1 is full speed,
+  slowWithin: 0.05,        // and how near it gets before it slows down: 500 steps for an average of 10,000
+  wait: 0.5,               // the number stands at 0 for a moment before it begins
+  holds: 0.75,             // so long before the average the fire begins to hold its breath
+  height: 0.8,             // of the roar
+  embers: 0.6,
+  shake: 2.2,              // pixels, at the roar
+  rest: { height: 36, warmth: 0.4, fireflies: 7 }, // the low, blue fire of a rest day
+  colours: {
+    red: [181, 84, 84], yellow: [222, 231, 145], green: [137, 172, 70], blue: [93, 110, 199], cream: [216, 200, 184], amber: [245, 185, 113],
+    log: [52, 40, 34], nearLog: [64, 49, 41], firefly: [255, 255, 166], fireflyGlow: [184, 242, 64],
+  },
+};
+
+// The fireworks of Records (fireworks.js): sizes in pixels, times in seconds. Every value was chosen by eye.
+export const FIREWORKS = {
+  height: 236,             // of the panel for which the sizes were chosen; they shrink with it
+  seconds: 5.5,            // for the rockets of all records before the last one,
+  apart: 1.1,              // which set off at most so long after each other
+  flight: 0.8,
+  lower: 15,               // the last explosion hangs this far below the middle
+  radius: 60,
+  glitter: 0.9,
+  mostStrands: 60,         // one amber strand for each time the record was beaten, up to this many
+  strand: { reach: 0.8, strength: 0.4 },
+  comet: {
+    climbs: 2,             // from its number to the ring; the current streak sets off a little later
+    later: 0.7,
+    speed: 0.6,            // on the ring, in radians a second
+    tilt: -7,              // degrees
+    ring: 27,              // half the height of the ring
+    sparks: 108,
+    calm: 0.6,             // brightness of the longest streak when it is not the current one
+  },
+  veil: { reach: 0.5, speed: 0.5 }, // for as long as the ring is closed
+  colours: {
+    yellow: [222, 231, 145], green: [137, 172, 70], amber: [245, 185, 113], blue: [93, 110, 199], cream: [216, 200, 184], pink: [214, 126, 140],
+    white: [255, 250, 235], leaf: [96, 190, 120], violet: [150, 104, 200], dying: [150, 154, 82],
+  },
+};
+
+// The breathing rings of Rest (vitals.js). Times in seconds, sizes in pixels. Every value was chosen by
+// eye, together: three thin rings, wild when the lungs are full and calm when they are empty.
+export const BREATH = {
+  inhale: 4,
+  exhale: 6,
+  small: 12,               // radius when breathed out,
+  large: 42,               // and when breathed in
+  rings: 3,
+  line: 1,
+  ripple: 0.027,           // how strong the waves in a ring are,
+  changes: 0.45,           // and how fast they change
+  spin: 4,                 // turns a minute of the first ring; every other one turns the other way,
+  faster: 1.5,             // and each next one is this much faster
+  dots: { radius: 55, size: 3.6 },
+  colours: { rest: [93, 110, 199], used: [48, 48, 48], light: [216, 200, 184] },
+  // When all days are used: how much the small rings still grow, their colour, and the light that goes
+  // round the dots once in a breath, with a trail of some dots.
+  asleep: { grows: 5, colour: [70, 82, 145], trail: 5, light: 0.85 },
+};
+
+// The heartbeat of Neglect (vitals.js): seconds for one round of the light, on a healthy land and at the end.
+export const PULSE = {
+  quickest: 2.6,
+  slowest: 5,
+  line: 3,
+  edge: 6,                 // free room at both ends of the line
+  level: 59,               // how far the line is below the top
+  trail: 0.85,             // how much of a round it takes the line to fade,
+  ghost: 0.14,             // and what is always left of it
+  turns: 3,                // days until green has become the colour of neglect
+  dot: 4.5,
+  colours: { healthy: [137, 172, 70], neglected: [115, 85, 87], light: [216, 200, 184] },
+};
 
 // Photos. `longest` is in dots along the longer side, `margin` the dark edge around the whole land.
 export const PHOTO = { longest: 2560, margin: 0.06, quality: 0.92 };

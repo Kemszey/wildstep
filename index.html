@@ -66,15 +66,14 @@
       <g id="i-save" fill="none" stroke="currentColor" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 1.9v9.6M7.9 7.3 13 12.2l5.1-4.9M2 15v3.1h22V15"/></g>
       <g id="i-open" fill="none" stroke="currentColor" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 12.2V2.5M7.9 6.8 13 1.9l5.1 4.9M2 15v3.1h22V15"/></g>
       <path id="i-check" fill="none" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" d="M2.5 11.8 8 17.3 23.5 2.5"/>
+      <path id="i-earlier" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" d="M10.3 2.2 2.6 10l7.700 7.800"/>
+      <path id="i-later" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" d="M2.700 2.200 10.400 10l-7.700 7.800"/>
       <!-- Small ones on the statistics, 10 by 10. -->
       <path id="m-more" fill="none" stroke="currentColor" stroke-width="2.4" d="M1 9 8 2M2.800 1.500H8.500V7.200"/>
       <path id="m-less" fill="none" stroke="currentColor" stroke-width="2.4" d="M1 1 8 8M2.800 8.500H8.500V2.800"/>
       <path id="m-rest" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" d="M2.500 1.200v7.600M7.500 1.200v7.600"/>
       <path id="m-neglect" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" d="M1.500 1.500l7 7M8.500 1.500l-7 7"/>
       <circle id="m-none" cx="5" cy="5" r="5" fill="currentColor"/>
-      <path id="m-minus" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" d="M1.300 5h7.400"/>
-      <path id="m-plus" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" d="M1.300 5h7.400M5 1.300v7.400"/>
-      <path id="m-flame" fill="currentColor" d="M5.200 0C5.500 2.400 9 3.800 9 6.500 9 8.700 7.200 10 5 10S1 8.700 1 6.500C1 5 1.900 4 2.600 2.900 2.900 3.600 3.200 3.900 3.800 4 4.600 2.900 5.100 1.600 5.200 0Z"/>
     </defs>
   </svg>
 
@@ -98,6 +97,8 @@
   <div id="statistics" class="sheets" hidden>
     <section class="sheet" aria-labelledby="statistics-title">
       <h2 id="statistics-title"><svg class="icon" width="26" height="20" viewBox="0 0 26 20" aria-hidden="true"><use href="#i-statistics"/></svg> STATISTICS</h2>
+    </section>
+    <section class="sheet" aria-label="Since day one">
       <p class="empty">Your statistics begin with your first <b class="steps">steps</b>.</p>
       <div class="full" hidden>
         <p class="total number steps"></p>
@@ -108,46 +109,39 @@
     <div class="tabs" hidden>
       <button type="button" data-tab="today">TODAY</button>
       <button type="button" data-tab="mood">MOOD</button>
-      <button type="button" data-tab="rest">REST &amp; NEGLECT</button>
+      <button type="button" data-tab="rest">REST</button>
+      <button type="button" data-tab="neglect">NEGLECT</button>
       <button type="button" data-tab="records">RECORDS</button>
     </div>
     <section id="today" class="sheet" aria-label="Today" hidden>
+      <canvas aria-hidden="true"></canvas>
       <div class="pair">
-        <div><p class="banked number steps"></p><p><b class="steps">Steps</b> banked today.</p></div>
+        <div><p class="banked number"></p><p><b class="unit">Steps</b> banked today.</p></div>
         <div><p class="average number steps"></p><p>Rolling average.</p></div>
       </div>
-      <div class="goals" aria-hidden="true">
-        <svg class="icon" width="10" height="10" viewBox="0 0 10 10"><use href="#m-minus"/></svg>
-        <div class="stretch"><span></span></div>
-        <svg class="icon" width="10" height="10" viewBox="0 0 10 10"><use href="#m-flame"/></svg>
-        <div class="stretch"><span></span></div>
-        <svg class="icon" width="10" height="10" viewBox="0 0 10 10"><use href="#m-plus"/></svg>
-      </div>
-      <div class="says"><div><p></p></div></div>
-      <div class="says"><div><p></p></div></div>
-      <div class="says"><div><p></p></div></div>
+      <div class="room"></div>
+      <p class="says"></p>
     </section>
     <section id="mood" class="sheet" aria-label="Mood" hidden>
-      <div class="timeline" role="group" aria-label="The last 15 days"></div>
+      <div class="graph">
+        <canvas aria-hidden="true"></canvas>
+        <div class="timeline" role="group" aria-label="The last 15 days"></div>
+      </div>
       <div>
         <div class="pair"><p class="word"></p><p class="what" aria-live="polite"></p></div>
         <p class="line voice"></p>
       </div>
     </section>
-    <section id="rest" class="sheet" aria-label="Rest and neglect" hidden>
-      <div class="top">
-        <div class="ring">
-          <svg width="70" height="70" viewBox="0 0 70 70" aria-hidden="true"><circle cx="35" cy="35" r="30"/><circle class="arc" cx="35" cy="35" r="30" pathLength="30" transform="rotate(-90 35 35)"/></svg>
-          <p class="left number rest"></p>
-        </div>
-        <p class="rested"></p>
-      </div>
-      <div class="below">
-        <div><p class="neglected number neglect"></p><p></p><p class="away"></p></div>
-        <div class="dots" aria-hidden="true"></div>
-      </div>
+    <section id="rest" class="sheet" aria-label="Rest" hidden>
+      <canvas aria-hidden="true"></canvas>
+      <p class="rested"></p>
+    </section>
+    <section id="neglect" class="sheet" aria-label="Neglect" hidden>
+      <canvas aria-hidden="true"></canvas>
+      <p class="away"></p>
     </section>
     <section id="records" class="sheet" aria-label="Records" hidden>
+      <canvas aria-hidden="true"></canvas>
       <div class="pair">
         <div><p class="highest number steps"></p><p>Highest <b class="steps">step</b> count.</p></div>
         <div><p class="beaten number time"></p><p></p></div>
@@ -160,8 +154,14 @@
   </div>
 
   <div id="landmarks" class="sheets" hidden>
-    <section class="sheet ahead" aria-labelledby="landmarks-title">
+    <section class="sheet" aria-labelledby="landmarks-title">
       <h2 id="landmarks-title"><svg class="icon" width="18" height="20" viewBox="0 0 18 20" aria-hidden="true"><use href="#i-landmarks"/></svg> LANDMARKS</h2>
+    </section>
+    <div class="tabs even">
+      <button type="button" data-tab="landmark-ahead">CURRENT LANDMARK</button>
+      <button type="button" data-tab="landmarks-reached">REACHED LANDMARKS</button>
+    </div>
+    <section id="landmark-ahead" class="sheet ahead" aria-label="Current landmark">
       <div class="bar" aria-hidden="true"><span></span></div>
       <div class="pair"><p class="to-go number time"></p><p class="share number time"></p></div>
       <p class="which"></p>
@@ -169,14 +169,19 @@
       <p class="about"></p>
       <p class="when"></p>
     </section>
-    <section class="sheet unlocked" aria-labelledby="unlocked-title">
-      <div class="pair"><h3 id="unlocked-title">REACHED LANDMARKS</h3><p class="reached"></p></div>
-      <ul class="list" tabindex="0" aria-labelledby="unlocked-title"></ul>
-    </section>
+    <div id="landmarks-reached" class="part" hidden>
+      <section class="sheet" aria-label="Reached landmarks"><div class="pages" aria-live="polite"></div></section>
+      <div class="actions">
+        <button class="big earlier" type="button" title="Earlier" aria-label="Earlier landmark"><svg class="icon" width="13" height="20" viewBox="0 0 13 20" aria-hidden="true"><use href="#i-earlier"/></svg></button>
+        <button class="big later" type="button" title="Later" aria-label="Later landmark"><svg class="icon" width="13" height="20" viewBox="0 0 13 20" aria-hidden="true"><use href="#i-later"/></svg></button>
+      </div>
+    </div>
   </div>
   <div id="photo" class="sheets" hidden>
     <section class="sheet" aria-labelledby="photo-title">
       <h2 id="photo-title"><svg class="icon" width="26" height="20" viewBox="0 0 26 20" aria-hidden="true"><use href="#i-photo"/></svg> PHOTO</h2>
+    </section>
+    <section class="sheet view" aria-label="The photo">
       <div class="frame"><img alt=""></div>
       <p class="status" role="status"></p>
     </section>
@@ -188,9 +193,11 @@
   </div>
 
   <div id="backup" class="sheets" hidden>
+    <section class="sheet" aria-labelledby="backup-title">
+      <h2 id="backup-title"><svg class="icon" width="26" height="20" viewBox="0 0 26 20" aria-hidden="true"><use href="#i-backup"/></svg> BACKUP</h2>
+    </section>
     <div class="part first">
       <section class="sheet" aria-labelledby="backup-title">
-        <h2 id="backup-title"><svg class="icon" width="26" height="20" viewBox="0 0 26 20" aria-hidden="true"><use href="#i-backup"/></svg> BACKUP</h2>
         <p class="last" role="status"></p>
         <p>A backup is a file that contains all the information about your land and the <b class="steps">steps</b> you've banked so far. Use it to restore your land, or move it to a new device.</p>
         <p>Your land is saved on this device only, so always enter your <b class="steps">steps</b> here.</p>

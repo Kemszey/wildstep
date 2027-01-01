@@ -108,6 +108,15 @@ export function riftOf(plan) {
       const [s, c] = local(x, z);
       return Math.abs(s) > end ? 0 : c > offsetAt(s) ? 1 : 2;
     },
+    // How squarely a bridge between two places crosses it: 1 is right across, 0 is along it or not
+    // across at all. It is measured against the way the rift runs there, with its bends.
+    squareness([ax, az], [bx, bz]) {
+      const [from, to] = [this.side(ax, az), this.side(bx, bz)];
+      if (!from || !to || from === to) return 0;
+      const [s] = local((ax + bx) / 2, (az + bz) / 2);
+      const way = plan.angle + Math.atan((offsetAt(s + 3) - offsetAt(s - 3)) / 6);
+      return Math.abs((bz - az) * Math.cos(way) - (bx - ax) * Math.sin(way)) / Math.hypot(bx - ax, bz - az);
+    },
   };
   known.set(plan, rift);
   return rift;

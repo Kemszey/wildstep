@@ -3,13 +3,21 @@ import {
   addAnomaly, addDays, advanceTo, clearedToday, enterSteps, isLost, isLocked, isUnusuallyHigh, landToday, newSave, parseSteps, pausesOn, pauseToday, usualSteps,
 } from './rules.js';
 import { createStore } from './save.js';
-import { isRecord, sumUp, todayOf } from './statistics.js';
+import { isRecord, pulseOf, sumUp, todayOf } from './statistics.js';
+import { planCount } from './campfire.js';
+import { drawFireworks, planShow } from './fireworks.js';
+import { levelOf } from './recordspanel.js';
+import { playsAgain } from './statisticspanel.js';
+import { wordsOfToday } from './todaypanel.js';
+import { lungs } from './vitals.js';
+import { levelsOf } from './moodline.js';
 import { timeline } from './mood.js';
 import { MOOD_LINES, MOOD_WORDS } from './narrator.js';
 import { daysTo, LANDMARKS, landmarksOf } from './landmarks.js';
 import { compareLands, createVault, factsOf, isDue, pack, unpack } from './backup.js';
+import { paceOf, setUpPages } from './pages.js';
 import * as POPUPS from './popups.js';
-import { keepEndTogether } from './words.js';
+import { keepEndTogether, withColours } from './words.js';
 import { realDay } from './clock.js';
 import { lookAt, recommendationFor, reminderFor } from './install.js';
 import { boxShare, findLakes, createWorld, tileKey } from './world.js';
@@ -17,7 +25,7 @@ import { chancesIn, natureOf, placesIn } from './nature.js';
 import { createLandscape } from './landscape.js';
 import { daylight, offsetIn, sunAt } from './sun.js';
 import { countdownAt } from './countdown.js';
-import { ANOMALIES, BLOOMS, BOATS, COLOURS, COUNTDOWN, CROP_NAMES, GROWTH, HOUSES, NATURE, PALETTES, SEA, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS, PLACES } from './settings.js';
+import { ANOMALIES, BLOOMS, BOATS, BRIDGES, COLOURS, COUNTDOWN, CROP_NAMES, DECAY, GROWTH, HOUSES, NATURE, PALETTES, SEA, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS, PLACES } from './settings.js';
 import { createMaterials, drawStones } from './materials.js';
 import { crownOf, drawLeaves } from './leaves.js';
 import { planFade } from './fading.js';
@@ -382,6 +390,35 @@ test('The statistics add up steps, days and streaks', () => {
   same(sumUp(walk([5000, 5000]), day(2)).streak, 2, 'today does not count before its steps are in');
 });
 
+test('The heartbeat weakens day by day and recovers together with the land', () => {
+  const save = walk(Array(30).fill(6000)); // the last steps are on day 29
+  same(pulseOf(newSave(1), day(3)), 0, 'nothing yet');
+  same([30, 31, 32, 36].map((n) => pulseOf(save, day(n))), [0, 1, 2, 6], 'today is not over yet');
+  same(pulseOf(pauseDays(save, 30, 5), day(35)), 0, 'rest does no harm');
+  const levels = ['healthy', ...DECAY.stages.map(({ name }) => name)];
+  for (const away of [1, 5, 9, 16, 26]) {
+    let again = save;
+    for (let n = 30 + away; n < 34 + away; n++) {
+      again = enterSteps(again, day(n), 6000);
+      const worst = Math.max(...landToday(again, day(n)).map(({ stage }) => levels.indexOf(stage)));
+      same(DECAY.stages.findLastIndex(({ newest }) => pulseOf(again, day(n)) >= newest) + 1, worst, `${away} days away, active on day ${n}`);
+    }
+  }
+  const lost = 30 + DECAY.lostAfter;
+  same([pulseOf(save, day(lost)), pulseOf(enterSteps(save, day(lost), 6000), day(lost))], [DECAY.lostAfter, 0], 'beyond repair, and a new beginning');
+});
+
+test('The rings breathe in for four seconds and out for six', () => {
+  same([0, 2, 4, 7, 10].map((time) => Math.round(lungs(time) * 1000) / 1000), [0, 0.5, 1, 0.5, 0]);
+});
+
+test('The graph of Mood keeps its height on rested days and falls to the floor on neglected ones', () => {
+  let save = walk([4000, 8000]);
+  save = pauseDays(save, 2, 1);
+  save = enterSteps(save, day(4), 2000); // day 3 is missed
+  same(levelsOf(timeline(save, day(4))).slice(-6), [0, 0.5, 1, 1, 0, 0.25]);
+});
+
 test('The timeline compares each day with the day before', () => {
   let save = walk([5000, 6000, 4000]);
   save = pauseDays(save, 3, 2);
@@ -412,17 +449,106 @@ test('Each day keeps its line, and all lines come before one returns', () => {
   same(timeline(walk([5000]), day(20)).map(({ strength }) => strength), [0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
 });
 
-test('The bar of today follows the rules', () => {
+test('Today follows the rules', () => {
   const save = walk(Array(15).fill(10000));
   const at = (steps) => todayOf(enterSteps(save, day(15), steps), day(15));
-  same([at(800).needed, at(800).average, at(800).counts, at(800).fills], [3000, 10000, false, [800 / 3000, 0]]);
-  same([at(2999).counts, at(3000).counts, at(3000).fills], [false, true, [1, 0]]);
-  same([at(6500).fills, at(6500).beaten], [[1, 0.5], false]);
-  same([at(10000).beaten, at(12000).fills], [true, [1, 1]]);
+  same([at(800).needed, at(800).average, at(800).counts], [3000, 10000, false]);
+  same([at(2999).counts, at(3000).counts], [false, true]);
+  same([at(9999).beaten, at(10000).beaten, at(12000).beaten], [false, true, true]);
   same(todayOf(newSave(1), day(0)).first, true);
   same([todayOf(walk([200]), day(0)).counts, todayOf(walk([200]), day(0)).average], [true, null], 'the first day always counts');
   same(todayOf(pauseToday(save, day(15)), day(15)).rested, true);
 });
+
+test('The number of today rolls on without standing still, and lights the fire in time', () => {
+  const save = walk(Array(15).fill(10000));
+  const planFor = (steps) => planCount(todayOf(enterSteps(save, day(15), steps), day(15)));
+  for (const steps of [1, 800, 2999, 3000, 6200, 9999, 10000, 11400, 18600, 60000, 200000]) {
+    const plan = planFor(steps);
+    let before = 0;
+    for (let t = 1; t < plan.end - 0.5; t += 0.1) {
+      const p = plan.now(t);
+      if (!(p > before)) throw new Error(`${steps} steps: it stands still after ${t.toFixed(1)} seconds`);
+      before = p;
+    }
+    same([plan.stepsAt(0), plan.stepsAt(plan.end)], [0, steps]);
+    same([plan.flame < Infinity, plan.plus < Infinity], [steps >= 3000, steps >= 10000], `${steps} steps`);
+    if (steps >= 3000) same(Math.abs(plan.stepsAt(plan.flame) - 3000) <= 60, true, 'the fire lights at the streak');
+    if (steps >= 10000) same([Math.abs(plan.stepsAt(plan.plus) - 10000) <= 60, plan.flame < plan.plus, plan.plus <= plan.end], [true, true, true], 'the roar comes at the average');
+    if (plan.end > 21) throw new Error(`${steps} steps take too long`);
+  }
+  // Without an average there is a fire, but no roar. Without steps nothing counts up.
+  const first = planCount(todayOf(walk([200]), day(0)));
+  same([first.flame < first.end, first.plus, first.stepsAt(first.end)], [true, Infinity, 200]);
+  for (const still of [save, pauseToday(save, day(15))]) same(planCount(todayOf(still, day(15))).share, 0);
+});
+
+test('The fireworks count through every record, and end with the real numbers', () => {
+  const showOf = (steps) => { const all = sumUp(walk(steps), day(steps.length - 1)); return { all, plan: planShow(all) }; };
+  const many = Array.from({ length: 90 }, (_, i) => 3000 + i * 50);
+  for (const steps of [[5000], [5000, 7000], [5000, 7000, 6000, 9000, 9000], many]) {
+    const { all, plan } = showOf(steps);
+    same(all.records.at(-1), all.highest, 'the last record is the highest count');
+    let before = 0;
+    for (let t = 0; t <= plan.settled; t += 0.05) {
+      const { highest } = plan.shownAt(t);
+      if (highest < before) throw new Error('the number went back');
+      before = highest;
+    }
+    same(plan.shownAt(0), { highest: 0, beaten: 0 });
+    for (const t of [plan.bang, plan.settled]) same(plan.shownAt(t), { highest: all.highest, beaten: all.beaten });
+    same(plan.strands, Math.min(60, all.beaten), 'one strand for each time beaten');
+    same(plan.bang < 8, true, 'no long wait, however many records');
+  }
+});
+
+test('The ring closes only while the current streak is the longest one', () => {
+  const closes = (steps, on) => planShow(sumUp(walk(steps), day(on))).closes < Infinity;
+  same(closes([5000], 0), true, 'from the very first day');
+  same(closes([5000, 5000, 5000], 2), true);
+  same(closes([5000, 5000, 5000, null, 5000], 4), false);
+  same(closes([5000, 5000, null, 5000, 5000], 4), true, 'caught up');
+  same(closes([5000, 5000], 6), false, 'after the streak has ended');
+});
+
+test('Records play again on the same day for a new record, or when the ring closes', () => {
+  const at = (record, streak, longest) => levelOf(record, { streak, longest });
+  same([at(false, 2, 9), at(false, 9, 9), at(true, 2, 9), at(true, 9, 9), at(false, 0, 0)], [0, 1, 2, 3, 0]);
+});
+
+test('The fireworks can be drawn at any moment, in any size', () => {
+  const canvas = document.createElement('canvas');
+  const c = canvas.getContext('2d');
+  const homes = { streak: [30, 190], longest: [310, 190] };
+  const years = Array.from({ length: 90 }, (_, i) => 3000 + i * 50);
+  for (const [steps, on] of [[[5], 0], [[5000, 7000, null, 6000], 3], [[5000, 7000], 9], [years, 89]]) {
+    const plan = planShow(sumUp(walk(steps), day(on)));
+    for (const [w, h] of [[340, 219], [370, 236]]) for (let t = 0; t <= plan.settled + 5; t += 0.45) drawFireworks(c, w, h, plan, t, homes);
+  }
+});
+
+test('The fire plays once a day, and again when the streak or the average is newly reached', () => {
+  let kept = null;
+  const opens = (now) => { const plays = playsAgain(kept, now); if (plays) kept = now; return plays; };
+  // Too few, still too few, the streak, back to too few and up again, the average, more, and the next day.
+  const days = ['5 a 0', '5 a 0', '5 a 1', '5 a 0', '5 a 1', '5 a 2', '5 a 2', '5 a 1', '5 b 0', '6 b 0'];
+  same(days.map(opens), [true, false, true, false, false, true, false, false, true, true]);
+  same([playsAgain('5 a', '5 a 0'), playsAgain('5 a', '5 b 0')], [false, true], 'kept by an older version');
+});
+
+test('Today has a sentence for every kind of day', () => {
+  const save = walk(Array(15).fill(10000));
+  const says = (land, on) => wordsOfToday(todayOf(land, day(on)), sumUp(land, day(on))?.streak ?? 0).map((piece) => (typeof piece === 'string' ? piece : piece[1])).join('');
+  const at = (steps) => says(enterSteps(save, day(15), steps), 15);
+  const need = 'You need at least 3000 steps to keep the streak of 15 alive.';
+  same([says(save, 15), at(800)], [need, need]);
+  same(says(save, 17), 'You need at least 3000 steps today to start a new streak.');
+  same(at(6200), 'You\'ve kept the streak alive by banking at least 3000 steps. It\'s now up to 16.');
+  same(at(12000), 'You\'ve banked enough to beat your rolling average of 10000 steps.');
+  same([says(walk([200]), 0), says(enterSteps(save, day(17), 5000), 17)], Array(2).fill('That was day one of a new streak.'));
+  same(says(pauseToday(save, day(15)), 15), 'Today, you rest. Today, you do you.\nThe world can wait.');
+});
+
 test('Older and newer backups are told apart', () => {
   const now = walk([5000, 6000, 7000]);
   same(compareLands(now, now), 'same');
@@ -503,7 +629,28 @@ test('Every landmark has a name and a text, from near to far, and none says "wal
   LANDMARKS.forEach(({ km, name, text }, i) => {
     same(km > (LANDMARKS[i - 1]?.km ?? 0) && name.length > 3 && text.length > 20 && text.length < 110, true, `number ${i + 1}`);
     same(/walk|you've|you did/i.test(name + text), false, `words of number ${i + 1}`);
+    same([/^The /.test(name), /[[\]{}]/.test(withColours(text).flat().join(''))], [false, false], `name and brackets of number ${i + 1}`);
   });
+});
+
+test('Pages begin at the latest one, and the arrows stop at both ends', () => {
+  const [place, back, forward] = ['div', 'button', 'button'].map((kind) => document.createElement(kind));
+  const pages = setUpPages({ place, back, forward });
+  const now = () => [[...place.children].findIndex((page) => page.classList.contains('on')), back.disabled, forward.disabled];
+  const fresh = (count) => Array.from({ length: count }, () => document.createElement('div'));
+  pages.fill(fresh(3));
+  same(now(), [2, false, true], 'the latest');
+  back.click();
+  same(now(), [1, false, false]);
+  back.click();
+  back.click();
+  same(now(), [0, true, false], 'the first');
+  forward.click();
+  same(now(), [1, false, false]);
+  pages.fill(fresh(1));
+  same(now(), [0, true, true], 'only one');
+  const all = Array.from({ length: 64 }, (_, i) => paceOf(i)).reduce((sum, pause) => sum + pause, 0);
+  same(all < 5000, true, 'holding goes past all of them in a few seconds');
 });
 
 test('A record is more steps than on any day before, and the first day is none', () => {
@@ -533,7 +680,8 @@ test('Every pop-up tells a fact, and only offers what is possible', () => {
   for (const message of all) {
     same([factOf(message).endsWith('.'), /  |undefined|\bwalk/i.test(factOf(message) + (message.voice ?? ''))], [true, false], message.title);
   }
-  same(factOf({ fact: POPUPS.landmark({ name: 'Pond', km: 3.04, text: 'Small.' }).name }), 'Pond at 3 km.');
+  same(factOf({ fact: POPUPS.landmark({ name: 'Pond', km: 3.04, text: 'Small.' }).name }), 'Pond, 3 km.');
+  same(withColours('Dug in [1930] in {Oz}, [2 km] deep.'), ['Dug in ', ['time', '1930'], ' in ', ['place', 'Oz'], ', ', ['time', '2 km'], ' deep.'], 'times, distances and places are coloured');
   same(factOf(POPUPS.banked(1)), '1 step banked. You can update them until 23:59.');
   same(factOf(POPUPS.resting(1)), 'Nothing lost, nothing gained. 1 rest day left. You can still bank steps today.');
   same([true, false].map((canRest) => factOf(POPUPS.tooLow(canRest)).split('missed. ')[1]), ['Add more or rest before 23:59.', 'Add more before 23:59.']);
@@ -1141,6 +1289,8 @@ test('Bridges cross water from bank to bank, and join places', () => {
       const under = tilesUnder(ends).map((at) => tileAt(...at));
       for (const { kind, road } of under) same(['water', 'river', 'rift'].includes(kind) && road, true, 'water and road under it');
       same(under.every(({ kind }) => kind === 'rift') || under.every(({ kind }) => kind !== 'rift'), true, 'over the rift or over water, never both');
+      const course = courseOf(save.nature);
+      if (under.every(({ kind }) => kind === 'river')) same(course.side(ax, az) !== course.side(bx, bz), true, `seed ${save.seed}: the bridge at ${ends} reaches the other bank`);
     }
     same(props.filter(({ model }) => model.startsWith('bridge-')).length, bridges.length, 'drawn');
     console.log(`bridges, seed ${save.seed}: ${bridges.length}, ${props.filter(({ model }) => model.startsWith('bridge-')).map(({ model }) => model).join(' ')}`);
@@ -1217,9 +1367,16 @@ test('The land reveals its rift right across, nothing is built in it, and bridge
       const heights = wallAt(rift, n, side, rimAt(n, side).y).flat().map(([, y]) => y);
       if (!heights.every((y, i) => Number.isFinite(y) && (i === 0 || y <= heights[i - 1] + 1e-9))) throw new Error('a wall is not in order');
     }
+    for (const ends of things.flatMap((t) => t.bridges ?? [])) {
+      if (!tilesUnder(ends).some((tile) => rift.has(tileKey(...tile)))) continue;
+      const square = course.rift.squareness(ends.slice(0, 2), ends.slice(2));
+      if (square < BRIDGES.squareness) throw new Error(`seed ${seed}: the bridge at ${ends} runs along the rift (${square.toFixed(2)})`);
+    }
     bridges += props.filter(({ model }) => Object.values(GORGE_STYLES).flat().some((style) => model.startsWith(`bridge-${style}-`))).length;
   }
   if (bridges < 2) throw new Error(`only ${bridges} bridges over 6 rifts`);
+  const straight = riftOf({ x: 0, z: 0, angle: 0, half: 2, steps: 30, luck: 1, waves: [] }); // it runs along x
+  same([straight.squareness([0, -4], [0, 4]), straight.squareness([-4, 4], [4, 4]), straight.squareness([0, 3], [0, 4])], [1, 0, 0], 'across, along, and on one side');
   for (const style of new Set(Object.values(GORGE_STYLES).flat())) {
     for (const tiles of [2, 3, 4, 5, 6, 7, 8, 9, 10]) for (const state of ['', '-worn', '-ruin']) {
       if (![...modelShape(`bridge-${style}-${tiles}${state}`).attributes.position.array].every(Number.isFinite)) throw new Error(`${style} ${tiles}${state} is broken`);

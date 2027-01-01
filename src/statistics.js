@@ -1,6 +1,6 @@
 // What the statistics know: totals, averages, streaks. No drawing happens here.
 // Nothing extra is saved: all of it follows from the entries.
-import { PAUSE, STATISTICS, STEPS } from './settings.js';
+import { DECAY, PAUSE, STATISTICS, STEPS } from './settings.js';
 import { addDays, advanceTo, dayNumber, pausesOn, usualSteps } from './rules.js';
 
 export const kmOf = (steps) => steps * STATISTICS.metresPerStep / 1000;
@@ -22,27 +22,42 @@ export function sumUp(save, today) {
   }
   const yesterday = addDays(today, -1);
   const lived = entries.filter(({ date, growth, paused }) => date < today && (growth || paused)).length;
-  let [highest, beaten] = [0, 0];
-  for (const entry of entries) {
-    if (entry.steps <= highest) continue;
-    if (highest > 0) beaten += 1; // the first steps beat nothing
-    highest = entry.steps;
-  }
-  const { left } = pausesOn(save, today);
+  const records = []; // the highest step counts, one after another, as each was beaten
+  for (const entry of entries) if (entry.steps > (records.at(-1) ?? 0)) records.push(entry.steps);
+  const { left, renews } = pausesOn(save, today);
   return {
     first: entries[0].date,
     steps,
     km: kmOf(steps),
-    highest,
-    beaten,
+    records,
+    highest: records.at(-1) ?? 0,
+    beaten: Math.max(0, records.length - 1), // the first steps beat nothing
     active: entries.filter(({ growth }) => growth).length,
     paused: PAUSE.days - left, // in this year of 365 days, so that it adds up with the days left
     left,
+    renews, // the day when there are new ones
     neglected: dayNumber(today) - dayNumber(entries[0].date) - lived, // today is not over yet
     away: entries.at(-1).date === today && entries.at(-1).growth ? 0 : advanceTo(save, today).missed, // in a row, now
     streak: before && before >= yesterday ? streak : 0,
     longest,
   };
+}
+
+// How neglected the land is, in days, for the heartbeat. Missed days add up, and each active day repairs
+// one stage, as in `afterWalking` in rules.js. So after a break it recovers together with the land, while
+// the days of neglect in a row are 0 at once. What is beyond repair begins anew, healthy.
+export function pulseOf(save, today) {
+  const entries = new Map(save.entries.map((entry) => [entry.date, entry]));
+  const first = [...entries.keys()].sort()[0];
+  let neglect = 0;
+  for (let day = first; day && day <= today; day = addDays(day, 1)) {
+    const entry = entries.get(day);
+    if (entry?.growth) {
+      const better = DECAY.stages.findLastIndex(({ newest }) => neglect >= newest) - 1;
+      neglect = better < 0 || neglect >= DECAY.lostAfter ? 0 : DECAY.stages[better].newest;
+    } else if (!entry?.paused && day < today) neglect += 1; // today is not over yet
+  }
+  return neglect;
 }
 
 // Whether today has more steps than any day before it. The first day beats nothing, as in `beaten` above.
@@ -51,8 +66,8 @@ export function isRecord(save, today) {
   return best > 0 && save.entries.some(({ date, steps }) => date === today && steps > best);
 }
 
-// Today's steps against the rolling average. `fills` says how full both stretches of the bar are: the
-// first ends where a day begins to count, the second at the average. The very first day always counts.
+// Today's steps against the rolling average. `needed` is where a day begins to count, and `beaten` says
+// whether the average was reached. The very first day always counts, and has no average yet.
 export function todayOf(save, today) {
   const entry = save.entries.find(({ date }) => date === today);
   const first = !save.entries.some(({ date, growth }) => date < today && growth);
@@ -60,7 +75,5 @@ export function todayOf(save, today) {
   const average = Math.round(usual);
   const needed = first ? 1 : Math.ceil(usual * STEPS.smallShare);
   const counts = Boolean(entry?.growth);
-  const beaten = !first && counts && steps >= average;
-  const beyond = first || !counts ? 0 : Math.min(1, (steps - needed) / (average - needed));
-  return { steps, average: first ? null : average, needed, first, rested: Boolean(entry?.paused), counts, beaten, fills: [counts ? 1 : steps / needed, beaten ? 1 : beyond] };
+  return { steps, average: first ? null : average, needed, first, rested: Boolean(entry?.paused), counts, beaten: !first && counts && steps >= average };
 }

@@ -28,7 +28,10 @@ export const count = (number, word) => `${number} ${word}${number === 1 ? '' : '
 export const inKm = (km) => String(km < 10 ? Math.round(km * 10) / 10 : Math.round(km));
 
 // The name of a landmark and how far it is, in pieces for `write`.
-export const landmarkAt = ({ name, km }) => [['place', name], ' at ', ['time', `${inKm(km)} km`], '.'];
+export const landmarkAt = ({ name, km }) => [['place', name], ', ', ['time', `${inKm(km)} km`], '.'];
+
+// The text of a landmark in pieces for `write`, with its [times and distances] and {places}.
+export const withColours = (text) => text.split(/(\[.+?\]|\{.+?\})/).map((piece, i) => (i % 2 ? [piece[0] === '[' ? 'time' : 'place', piece.slice(1, -1)] : piece));
 
 // Shows a check mark in the place of a button's icon for a moment.
 export function tick(button) {
