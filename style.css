@@ -40,7 +40,9 @@
   --gap: 10px; /* to the edges of the screen, and between buttons and panels */
   --tall: 54px; /* buttons, countdown and field */
   --top: max(var(--gap), env(safe-area-inset-top));
-  --bottom: max(var(--gap), env(safe-area-inset-bottom));
+  /* Half as much again as the strip a phone keeps free (34 becomes 51 on an iPhone), so that the buttons
+     stand above the round corners of the screen. */
+  --bottom: max(var(--gap), 1.5 * env(safe-area-inset-bottom, 0px));
   --side: var(--gap);
   --fifth: calc((100% - 2 * var(--side) - 4 * var(--gap)) / 5); /* one of the five columns that everything stands in */
   /* The user's colours (design/concept/design_reference.png). */
