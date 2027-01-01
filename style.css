@@ -40,9 +40,8 @@
   --gap: 10px; /* to the edges of the screen, and between buttons and panels */
   --tall: 54px; /* buttons, countdown and field */
   --top: max(var(--gap), env(safe-area-inset-top));
-  /* Half as much again as the strip a phone keeps free (34 becomes 51 on an iPhone), so that the buttons
-     stand above the round corners of the screen. */
-  --bottom: max(var(--gap), 1.5 * env(safe-area-inset-bottom, 0px));
+  --bottom: max(var(--gap), env(safe-area-inset-bottom));
+  --foot: calc(2 * var(--tall) + var(--gap)); /* the field, with the two buttons below it */
   --side: var(--gap);
   --fifth: calc((100% - 2 * var(--side) - 4 * var(--gap)) / 5); /* one of the five columns that everything stands in */
   /* The user's colours (design/concept/design_reference.png). */
@@ -68,6 +67,13 @@
 @media (min-width: 480px) {
   :root {
     --side: calc(50% - 185px);
+  }
+}
+
+/* Too low for two rows at the bottom, such as a phone's browser: one row, so that no panel has to scroll. */
+@media (max-height: 700px) {
+  :root {
+    --foot: var(--tall);
   }
 }
 
@@ -303,7 +309,7 @@ body {
   position: fixed;
   z-index: 2;
   top: calc(var(--top) + 2 * (var(--tall) + var(--gap)));
-  bottom: calc(var(--bottom) + var(--tall) + var(--gap));
+  bottom: calc(var(--bottom) + var(--foot) + var(--gap));
   left: var(--side);
   right: var(--side);
   display: flex;
@@ -994,7 +1000,7 @@ input {
 
 #entry .row {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: 1fr 1fr;
   gap: var(--gap);
 }
 
@@ -1003,10 +1009,22 @@ input {
 }
 
 #steps {
-  grid-column: span 3;
+  grid-column: 1 / -1;
+  order: -1;
   min-width: 0;
   font-size: 33px;
   font-weight: 800;
+}
+
+@media (max-height: 700px) {
+  #entry .row {
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  #steps {
+    grid-column: span 3;
+    order: 0;
+  }
 }
 
 #steps::placeholder {
@@ -1152,7 +1170,7 @@ dialog::backdrop {
   width: 240px;
   box-sizing: border-box;
   /* Ends above the step field, and scrolls if there is not enough room. */
-  max-height: calc(100% - 180px);
+  max-height: calc(100% - var(--top) - var(--tall) - var(--bottom) - var(--foot) - 2 * var(--gap));
   overflow-y: auto;
   padding: 6px 12px;
   border-radius: 12px;
@@ -1255,7 +1273,7 @@ dialog::backdrop {
   position: fixed;
   inset: 0;
   z-index: 3;
-  margin: auto auto 120px; /* below the Backup panel, which is needed most when this shows */
+  margin: auto auto calc(var(--bottom) + var(--foot) + 2 * var(--gap)); /* below the Backup panel, which is needed most when this shows */
   pointer-events: none;
   width: min(80%, 26em);
   height: fit-content;
