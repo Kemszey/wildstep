@@ -1,7 +1,7 @@
 // Test mode only: a pretend date and time, pretend walkers, and what the rules say in words.
 import { ANOMALIES, NATURE, PLAY, SEA, SEASONS, PLACES } from './settings.js';
 import { describe, natureOf } from './nature.js';
-import { addAnomaly, addDays, isLost, landToday, newSave, usualSteps } from './rules.js';
+import { addAnomaly, addDays, advanceTo, enterSteps, landToday, newSave, repairToday, usualSteps, wasLongAway } from './rules.js';
 import { realDay } from './clock.js';
 import { shadowsOn } from './forecast.js';
 import { prefersCalm } from './scene.js';
@@ -32,6 +32,20 @@ export function setUpTestPanel({ store, clock }) {
           <button type="button" data-skip="1">1 day</button>
           <button type="button" data-skip="10">10 days</button>
           <button type="button" data-skip="30">30 days</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Be active, every day</legend>
+        <select class="effort" aria-label="How many steps">
+          <option value="0.3">Few steps: 30% of the average</option>
+          <option value="1" selected>An average day</option>
+          <option value="2">Twice the average</option>
+          <option value="3">Three times the average</option>
+        </select>
+        <div class="buttons">
+          <button type="button" data-active="1">1 day</button>
+          <button type="button" data-active="10">10 days</button>
+          <button type="button" data-active="30">30 days</button>
         </div>
       </fieldset>
       <fieldset>
@@ -219,7 +233,8 @@ export function setUpTestPanel({ store, clock }) {
   }
 
   // Plays many days as a time-lapse. Slow devices show fewer pictures, not fewer days.
-  async function walk({ days, seconds }) {
+  // `liveDay` gives the save after one more day.
+  async function walk({ days, seconds }, name = WALKERS[walker.value].name, liveDay = null) {
     if (play) return;
     // Without a chosen time it might be night all the way through.
     if (localStorage.getItem(PRETEND_TIME) === null) setTime(12 * 60);
@@ -241,13 +256,13 @@ export function setUpTestPanel({ store, clock }) {
           let save = store.read();
           const turn = performance.now();
           while (done < due && performance.now() - turn < 80) {
-            save = liveOneDay(save, addDays(first, done), key);
+            save = liveDay ? liveDay(save, addDays(first, done)) : liveOneDay(save, addDays(first, done), key);
             done++;
           }
           store.write(save);
           const today = addDays(first, done - 1);
           clock.pretendToBe(today);
-          find('.playing span').textContent = `${WALKERS[key].name}: day ${done} of ${days}`;
+          find('.playing span').textContent = `${name}: day ${done} of ${days}`;
           if (!play.hurry || done === days) setDay(today);
         }
         await wait(16);
@@ -262,6 +277,21 @@ export function setUpTestPanel({ store, clock }) {
     }
   }
 
+  // Coming back after an absence: active days with so many times the average. On repair days that is
+  // the average from before the absence.
+  function beActive(days) {
+    const effort = Number(find('.effort').value);
+    // Strong days raise the average, so there is a limit, or it would double again and again.
+    const liveDay = (save, day) => enterSteps(save, day, Math.min(40000, Math.ceil((repairToday(save, day).repair?.usual ?? usualSteps(save, day)) * effort)));
+    if (days > 1) { walk({ days, seconds: days / 2.5 }, 'Active', liveDay); return; }
+    const save = store.read();
+    const isDone = save.entries.some((e) => e.date === clock.today() && e.growth);
+    const day = addDays(clock.today(), isDone ? 1 : 0);
+    if (isDone) setDay(day);
+    store.write(liveDay(save, day));
+    refresh();
+  }
+
   function startOver(seed) {
     if (seed === undefined) store.clear();
     else store.write(newSave(seed));
@@ -272,6 +302,7 @@ export function setUpTestPanel({ store, clock }) {
   for (const button of panel.querySelectorAll('[data-skip]')) {
     button.addEventListener('click', () => setDay(addDays(clock.today(), Number(button.dataset.skip))));
   }
+  for (const button of panel.querySelectorAll('[data-active]')) button.addEventListener('click', () => beActive(Number(button.dataset.active)));
   onClick('[data-walk="month"]', () => walk(PLAY.month));
   onClick('[data-walk="year"]', () => walk(PLAY.year));
   onClick('[data-do="stop"]', () => { if (play) play.stop = true; });
@@ -333,6 +364,8 @@ export function setUpTestPanel({ store, clock }) {
       const stages = ['healthy', 'dim', 'weeds', 'ruins']
         .map((stage) => [things.filter((t) => t.stage === stage).length, stage])
         .filter(([count]) => count > 0).map(([count, stage]) => `${count} ${stage}`);
+      const { repair, scars, neglect, missed } = repairToday(save, today);
+      const waiting = things.filter(({ hurt }) => hurt).length;
       const year = yearAt(save, today);
       const clouds = shadowsOn(save, today);
       find('.facts').textContent = [
@@ -344,7 +377,10 @@ export function setUpTestPanel({ store, clock }) {
         `Things on the land: ${things.length}`,
         `Strange things: ${things.filter((t) => t.anomaly).length}`,
         ...(stages.length ? [stages.join(', ')] : []),
-        ...(isLost(save, today) ? ['Too late to repair: the next walk starts afresh'] : []),
+        ...(missed ? [`Missed days in a row: ${missed}`] : []),
+        ...(repair ? [`Repair days: ${repair.left} of ${repair.days} left\n  ${repair.total - waiting} of ${repair.total} broken things are back`] : neglect > missed ? [`Days until all is healed: ${neglect - missed}`] : []),
+        ...(scars ? [`Scars for good: ${scars} of ${things.length} things`] : []),
+        ...(wasLongAway(advanceTo(save, today)) && !save.entries.some((e) => e.date === today && e.growth) ? ['Away for so long that the next steps always count'] : []),
       ].join('\n');
       find('.latest').textContent = things.slice(-8).reverse()
         .map((t) => `${t.date} ${t.kind}, size ${t.size}, ${t.stage}`).join('\n') || 'Nothing yet';

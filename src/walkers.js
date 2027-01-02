@@ -16,7 +16,7 @@ export const WALKERS = {
     name: 'Patchy',
     about: 'Good weeks, missed days and long breaks',
     steps(day, luck) {
-      // One break of 10 to 38 days in every 100 days, so some lands are lost.
+      // One break of 10 to 38 days in every 100 days, so some lands lie in ruins for a while.
       const block = Math.floor(day / 100);
       const start = 15 + luck(block, 3) * 45;
       const length = 10 + luck(block, 4) * 28;

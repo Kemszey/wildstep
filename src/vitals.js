@@ -74,7 +74,7 @@ export function setUpPulse(canvas) {
 
   const { play } = setUpCanvas(canvas, (c, w, h, seconds) => {
     const calm = isCalm.matches;
-    const gone = Math.min(1, neglect / DECAY.lostAfter);
+    const gone = Math.min(1, neglect / DECAY.longAway);
     const beat = seconds / (quickest + (slowest - quickest) * gone) % 1; // where the light is, 0 to 1
     const yAt = (x) => level - beatAt(x - w / 2) * (1 - gone);
 

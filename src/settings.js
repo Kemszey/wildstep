@@ -435,7 +435,24 @@ export const DECAY = {
   // On a small land everything fades nearly together. The full difference
   // between newest and oldest needs this many things.
   fullSpread: 20,
-  lostAfter: 30,           // too late to repair: the next walk starts afresh on the same land
+  longAway: 30,            // the line of the heartbeat is flat, and the first day back always counts. Nothing is ever lost
+};
+
+// Coming back: see repair.js. All of it is a first guess, to be tuned by trying.
+export const REPAIR = {
+  slight: 10,              // under this many missed days everything heals
+  sure: 20,                // from this many on, something always stays behind as a scar
+  most: 30,                // as many days to repair as were missed, but never more than this
+  scarChance: [0.2, 0.8],  // in between it is up to chance: after 10 missed days, and after 19
+  smallScar: 0.03,         // ...and then this share of the land stays behind, at least one thing
+  efforts: [0.3, 1, 3],    // steps against the rolling average: few, an average day, and the most that counts
+  saves: {                 // the share of the land that is saved with such steps on every repair day
+    shortest: [0.6, 0.85, 0.95], // after 20 missed days
+    longest: [0.25, 0.6, 0.85],  // after 30 or more
+  },
+  pace: [0.5, 1, 2],       // how fast the rest heals, where 1 is just in time
+  passedOver: 0.12,        // the share of things left for last, scattered between what is repaired
+  newGrowth: 0.5,          // most of the effort goes into repair, so new things stay this small
 };
 
 // How each stage looks. 1 is full strength, 0 is none.

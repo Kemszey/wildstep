@@ -71,12 +71,12 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
   const heart = things[0]?.stage ?? 'healthy';
   for (const [x, z] of cleared) tiles.set(tileKey(x, z), { x, z, kind: 'grass' });
   // `patch` says which day's growth a tile belongs to; the first patch is 0.
-  for (const tile of tiles.values()) Object.assign(tile, { stage: heart, patch: 0, own: begun ? 1 : 0 });
+  for (const tile of tiles.values()) Object.assign(tile, { stage: heart, scar: things[0]?.scar, patch: 0, own: begun ? 1 : 0 });
   things.forEach((thing, i) => {
-    for (const [x, z] of thing.tiles) tiles.set(tileKey(x, z), { x, z, kind: 'grass', stage: thing.stage, patch: i, own: isOwn(thing) ? 1 : 0 });
+    for (const [x, z] of thing.tiles) tiles.set(tileKey(x, z), { x, z, kind: 'grass', stage: thing.stage, scar: thing.scar, patch: i, own: isOwn(thing) ? 1 : 0 });
   });
   things.forEach((thing, owner) => {
-    for (const [x, z] of thing.spots) tiles.set(tileKey(x, z), { x, z, kind: thing.kind, owner, stage: thing.stage, patch: owner, own: isOwn(thing) ? 1 : 0 });
+    for (const [x, z] of thing.spots) tiles.set(tileKey(x, z), { x, z, kind: thing.kind, owner, stage: thing.stage, scar: thing.scar, patch: owner, own: isOwn(thing) ? 1 : 0 });
   });
   things.forEach((thing, owner) => {
     const { fields = [], stage } = thing;
@@ -697,6 +697,7 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
   // `home` is the tile a thing belongs to, if it is not the one it stands on.
   function put(model, x, z, options = {}) {
     const [hx, hz] = options.home ?? [Math.round(x), Math.round(z)];
+    if (!tileAt(hx, hz)) return; // a tuft that stepped aside for a road, right over the edge of the land
     // Whatever grows or lies around steps aside for a road. Its key stays the same, or it would seem to be new.
     if ((options.small || TREES.test(model) || model === 'rock') && !options.atSea && !options.edge && !OF_ROADS.includes(model)
       && !tileAt(hx, hz).crop && !isWater(tileAt(hx, hz)) && !model.includes(':') && !AT_EDGE.test(model)) {
@@ -902,12 +903,12 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
     const turn = Math.atan2(ox, oz);
     const plan = HARBOURS[sizeOfHarbour(harbour)];
     const quayed = (side) => (plan.quays ?? []).some((middle) => Math.abs(middle - side) < 0.6);
-    const add = (model, side, out, { ground = false, ruin = `${model}-ruin`, worn = model, ...options } = {}) => {
+    const add = (model, side, out, { ground = false, ruin = `${model}-ruin`, worn = model, lost = false, ...options } = {}) => {
       const [x, z] = at(side, out);
       const home = [Math.round(x), Math.round(z)];
       const tile = tileAt(...home);
       if (!tile) return;
-      const name = tile.stage === 'ruins' ? ruin : tile.stage === 'weeds' ? worn : model;
+      const name = lost || tile.stage === 'ruins' ? ruin : tile.stage === 'weeds' ? worn : model;
       if (name) put(name, x, z, { home, turn, atSea: true, y: ground ? Math.max(LAND.waterLevel + 0.02, groundAt(x, z)) : LAND.waterLevel, ...options });
     };
     (plan.quays ?? []).forEach((side, i) => add('quay', side, shoreAt(side) - 0.12, { turn: turn - slantAt(side), y: LAND.waterLevel + (i % 2) * 0.008 })); // never exactly level, or they flicker where they overlap
@@ -951,7 +952,8 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
         if (!tileAt(Math.round(x), Math.round(z)) || coast.heightAt(...at(side, out - 0.4)) > 0.12) continue;
         if (plan.piers.some(([middle]) => Math.abs(middle - side) < 0.35 + long * 0.55) || stranded.some((other) => Math.abs(other - side) < 1.3)) continue;
         stranded.push(side);
-        add(`boat-${kind}`, side, out, { ruin: `boat-${kind}-dead`, turn: turn + Math.PI / 2 + (luck(801 + i * 30 + n) - 0.5) * 1.3, y: Math.max(LAND.waterLevel, groundAt(x, z)), colour: pick([0xfaf6ea, 0xd9b98c, 0xe9dcc0, 0xc79a76], luck(802 + i * 30 + n)) });
+        // The beach may be repaired before the harbour is: the boat stays a wreck until then.
+        add(`boat-${kind}`, side, out, { lost: true, ruin: `boat-${kind}-dead`, turn: turn + Math.PI / 2 + (luck(801 + i * 30 + n) - 0.5) * 1.3, y: Math.max(LAND.waterLevel, groundAt(x, z)), colour: pick([0xfaf6ea, 0xd9b98c, 0xe9dcc0, 0xc79a76], luck(802 + i * 30 + n)) });
         return true;
       }
       return false;
@@ -971,8 +973,8 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
       if (tile?.stage === 'ruins') {
         // The storms have thrown some ashore. The steamer went down beside its pier, and of others only bones are left.
         const colour = colourOfBoat(...at(side, out));
-        if (kind === 'ferry') add('boat-ferry', side + place.hand * 0.12, out + 0.15, { ruin: 'boat-ferry-dead', turn: turn + place.hand * 0.35, y: LAND.waterLevel - 0.13, colour });
-        else if (!strand(kind, i, colour) && random(Math.round(bx), i, 795) < 0.5) add('boat-row', side, out, { ruin: 'boat-wreck', colour });
+        if (kind === 'ferry') add('boat-ferry', side + place.hand * 0.12, out + 0.15, { lost: true, ruin: 'boat-ferry-dead', turn: turn + place.hand * 0.35, y: LAND.waterLevel - 0.13, colour });
+        else if (!strand(kind, i, colour) && random(Math.round(bx), i, 795) < 0.5) add('boat-row', side, out, { lost: true, ruin: 'boat-wreck', colour });
         return;
       }
       // One that has to go around another needs open water beside it. Without that it has no berth here.

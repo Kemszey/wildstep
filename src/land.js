@@ -13,6 +13,7 @@ import { createFleet } from './boats.js';
 import { drawFireflies } from './fireflies.js';
 import { drawMist } from './mist.js';
 import { WET } from './rivers.js';
+import { gloomOf, lookOfWater } from './gloom.js';
 import { deepAt, GREYS, inwards, wallAt } from './cliffs.js';
 import { columnAt, COLUMNS, RIM, ROWS } from './coast.js';
 
@@ -38,13 +39,14 @@ class Triangles {
     for (let i = 0; i < 3; i++) this.colours.push(this.colour.r, this.colour.g, this.colour.b);
   }
 
-  // The same, with a colour for each corner.
-  blend(corners, hexes, shade = 1) {
+  // The same, with a colour for each corner, and for water also how drab it is and how much it moves.
+  blend(corners, hexes, shade = 1, looks = null) {
     corners.forEach((corner, i) => {
       this.positions.push(...corner);
-      drain(this.colour.setHex(hexes[i]), this.look.drab).multiplyScalar(shade);
+      const [drab, move] = looks ? looks[i] : [this.look.drab, this.look.move];
+      drain(this.colour.setHex(hexes[i]), drab).multiplyScalar(shade);
       this.colours.push(this.colour.r, this.colour.g, this.colour.b);
-      this.moves.push(this.look.move);
+      this.moves.push(move);
       this.homes.push(...this.home);
     });
   }
@@ -77,7 +79,7 @@ const between = (from, to, value) => Math.min(1, Math.max(0, (value - from) / (t
 // A place part of the way between two others, in everything that is known about them.
 const mixAt = (p, q, share) => p.map((value, n) => value + (q[n] - value) * share);
 const mixSpot = (p, q, t) => ({
-  at: mixAt(p.at, q.at, t), level: mixAt(p.level, q.level, t), stream: mixAt(p.stream, q.stream, t), beside: mixAt(p.beside, q.beside, t),
+  look: mixAt(p.look, q.look, t), at: mixAt(p.at, q.at, t), level: mixAt(p.level, q.level, t), stream: mixAt(p.stream, q.stream, t), beside: mixAt(p.beside, q.beside, t),
   wet: p.wet + (q.wet - p.wet) * t, current: p.current + (q.current - p.current) * t, cut: 0, shore: p.shore && q.shore && mixAt(p.shore, q.shore, t), hex: mixHex(p.hex, q.hex, t), deep: mixHex(p.deep, q.deep, t),
 });
 // A place at a cliff, as part of the land above it, and as part of the shore below it.
@@ -207,11 +209,14 @@ function drawCrags({ coast, brinkAt, isCrag, sea }, pieces, ground, turf) {
 }
 
 // The sea never dries up and never quite rests, but where nobody cares for the land it turns grey.
-const SEA_LOOK = Object.fromEntries(Object.entries(STAGE_LOOK).map(([stage, look]) => [stage, { ...look, drab: look.drab * 0.6, move: Math.max(0.55, look.move) }]));
+const gloomIn = new WeakMap(); // the water of each landscape, worked out once
+const saltAt = (sea, x, z) => (sea.exists ? between(-2.4, 0.3, sea.inside(x, z)) : 0);
 
 // The ground of the given tiles: tops, water, and soil where the land ends.
 function drawGround(landscape, tiles, isShown, materials) {
   const { seed, tileAt, cornersOf, palettes, shoreOf, river, rift, sea, cliffs, edgeNear, edgePiece, sloped, coast, liftOf, riseAt, skerryAt, crags } = landscape;
+  if (!gloomIn.has(landscape)) gloomIn.set(landscape, gloomOf(landscape.tiles));
+  const gloomAt = gloomIn.get(landscape);
   const ground = new Triangles();
   const water = new Triangles();
   const falls = new Triangles();
@@ -240,10 +245,9 @@ function drawGround(landscape, tiles, isShown, materials) {
     // The land's own colours, or the first ones where it is older than its character.
     const colourOf = (name, luck) => (own === 1 ? pick(palettes.own[name], luck)
       : own === 0 ? pick(palettes.old[name], luck) : mixHex(pick(palettes.old[name], luck), pick(palettes.own[name], luck), own));
-    ground.look = STAGE_LOOK[stage];
     const salt = kind === 'sea';
-    const look = (salt || sea.inside(x, z) > -0.8 ? SEA_LOOK : STAGE_LOOK)[stage];
-    water.look = look;
+    const look = { ...STAGE_LOOK[stage], ...(isWater({ kind }) && Object.fromEntries(lookOfWater(gloomAt(x, z), saltAt(sea, x, z)).map((value, n) => [['drab', 'move'][n], value]))) };
+    ground.look = salt ? look : STAGE_LOOK[stage]; // the bed of the sea goes with its water
     ground.home = [x, z];
     water.home = [x, z];
     falls.look = look;
@@ -275,7 +279,6 @@ function drawGround(landscape, tiles, isShown, materials) {
     } else {
       // Beside water the ground is a fine net that slopes down to its bed, and the water
       // is another net, which the waves can move.
-      const mud = { weeds: COLOURS.mud, ruins: COLOURS.dryMud }[stage];
       const top = isWater({ kind }) ? colourOf('grass', shades) : topColour(0);
       const coastal = sea.inside(x, z) > -3.5 || islands;
       // Waves come to rest where the sea ends.
@@ -296,7 +299,9 @@ function drawGround(landscape, tiles, isShown, materials) {
         const [px, pz] = [x - 0.5 + u, z - 0.5 + v];
         // The colour of the water changes slowly from place to place, not from tile to tile.
         const slow = 0.5 + 0.3 * Math.sin(px * 0.45 + 1.4 * Math.sin(pz * 0.31)) + 0.2 * Math.sin(pz * 0.7 - px * 0.2);
-        let deep = mud ? mixHex(mud[0], mud[mud.length - 1], slow) : mixHex(colourOf('water', 0), colourOf('water', 0.99), slow);
+        const gloom = gloomAt(px, pz);
+        let deep = mixHex(colourOf('water', 0), colourOf('water', 0.99), slow);
+        for (const [mud, share] of [[COLOURS.mud, between(1, 2, gloom)], [COLOURS.dryMud, between(2, 3, gloom)]]) if (share > 0) deep = mixHex(deep, mixHex(mud[0], mud[mud.length - 1], slow), share);
         let grassy = top;
         let dome = 0;
         let hex = mixHex(bare ? mixHex(top, 0x8a9070, bare * 0.7) : top, mixHex(COLOURS.sand, COLOURS.bank, between(-0.06, 0.08, wet)), between(-0.24, -0.1, wet));
@@ -355,7 +360,7 @@ function drawGround(landscape, tiles, isShown, materials) {
         const next = flows ? river.stream(at[0] - 0.12, at[2] + 0.088) : [along, across];
         const beside = [next[0] - along, next[1] - across].map((step) => (Math.abs(step) < 0.4 ? step : 0));
         return {
-          beside, current: river.exists ? Math.max(0, river.wetAt(at[0], at[2]) / WET + 2) : 0,
+          look: lookOfWater(gloom, saltAt(sea, px, pz)), beside, current: river.exists ? Math.max(0, river.wetAt(at[0], at[2]) / WET + 2) : 0,
           stream: pulled ?? [along, across, flows * between(-0.3, 0, river.wetAt(px, pz)) * between(1.6, 0, sea.inside(at[0], at[2]))],
           cut, wet, at: [at[0], sloped(at[1], wet) - dip + dome, at[2]], level: [at[0], LAND.waterLevel - dip, at[2]], deep,
           hex, shore, lift, grassy,
@@ -402,7 +407,7 @@ function drawGround(landscape, tiles, isShown, materials) {
         const wettest = Math.max(p.wet, q.wet, r.wet);
         if (Math.min(p.wet, q.wet, r.wet) < 0.16) ground.blend([p.at, q.at, r.at], [p.hex, q.hex, r.hex], shade);
         if (wettest < -0.1 || !wetToo) return;
-        water.blend([p.level, q.level, r.level], [p.deep, q.deep, r.deep]);
+        water.blend([p.level, q.level, r.level], [p.deep, q.deep, r.deep], 1, [p.look, q.look, r.look]);
         water.wets.push(p.wet, q.wet, r.wet);
         water.streams.push(...p.stream, ...q.stream, ...r.stream);
         if (river.exists) water.besides.push(...p.beside, ...q.beside, ...r.beside);
@@ -454,7 +459,7 @@ function drawGround(landscape, tiles, isShown, materials) {
           ground.add(s1, t1, lower, soil);
           ground.add(s1, lower, low, soil, 0.93);
           if (Math.max(s.wet, t.wet) < 0.02) continue;
-          if (!leaves || look.move === 0) {
+          if (!leaves || look.move < 0.05) {
             // Closes the opening between the water and its bed.
             const [s2, t2] = [s, t].map(({ at, level }) => [at[0], Math.max(at[1], level[1] + 0.01), at[2]]);
             ground.blend([s2, t2, t.at], [s.deep, t.deep, t.deep], 0.8);
@@ -471,8 +476,8 @@ function drawGround(landscape, tiles, isShown, materials) {
           for (let n = 0; n < DROPS; n++) {
             const [a0, b0, a1, b1] = [drop(s, n / DROPS), drop(t, n / DROPS), drop(s, (n + 1) / DROPS), drop(t, (n + 1) / DROPS)];
             const [ha, hb, ha1, hb1] = [hexAt(s, n / DROPS), hexAt(t, n / DROPS), hexAt(s, (n + 1) / DROPS), hexAt(t, (n + 1) / DROPS)];
-            falls.blend([a0, b0, b1].map((at) => at.slice(0, 3)), [ha, hb, hb1]);
-            falls.blend([a0, b1, a1].map((at) => at.slice(0, 3)), [ha, hb1, ha1]);
+            falls.blend([a0, b0, b1].map((at) => at.slice(0, 3)), [ha, hb, hb1], 1, [s.look, t.look, t.look]);
+            falls.blend([a0, b1, a1].map((at) => at.slice(0, 3)), [ha, hb1, ha1], 1, [s.look, t.look, s.look]);
             falls.wets.push(a0[3], b0[3], b1[3], a0[3], b1[3], a1[3]);
             // Along the sea the streaks run on from tile to tile, and from those on the water.
             const across = salt ? overSea.begin + 100 + overSea.long * i / PARTS : (i + side * 20) / PARTS;
@@ -579,7 +584,7 @@ function moveAnimals(mesh) {
 function drawProps(props, materials) {
   const groups = new Map();
   for (const prop of props) {
-    const key = `${prop.model}|${prop.stage}`;
+    const key = `${prop.model}|${prop.stage}|${prop.live ? 1 : 0}`; // those that move by themselves apart
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(prop);
   }
@@ -717,17 +722,17 @@ const STAGES = Object.keys(STAGE_LOOK); // from healthy to ruins
 
 // Compares two landscapes: did places get better or worse, and by how many stages?
 function compareStages(before, after) {
-  let better = 0;
+  const better = [];
   let worse = 0;
   let most = 0;
   for (const { x, z, stage } of before.tiles.values()) {
     const now = after.tileAt(x, z);
     const change = now ? STAGES.indexOf(now.stage) - STAGES.indexOf(stage) : 1;
-    if (change < 0) better++;
+    if (change < 0) better.push(now);
     if (change > 0) worse++;
     most = Math.max(most, -change);
   }
-  return { changed: better + worse > 0, recovering: better > worse, most };
+  return { changed: better.length + worse > 0, recovering: better.length > worse, most, better };
 }
 
 export function createLand(scene, seed, nature) {
@@ -795,7 +800,9 @@ export function createLand(scene, seed, nature) {
       return null;
     }
 
-    const { changed, recovering, most } = compareStages(before, current);
+    const { changed, recovering, most, better } = compareStages(before, current);
+    // Where only a part of the land comes back, that is what there is to see.
+    const isPartly = recovering && better.length < before.tiles.size * 0.6;
     // New growth, as opposed to old things that only look different now.
     const oldProps = new Set(before.props.map((p) => p.key));
     const newTiles = [...current.tiles.values()].filter(({ x, z }) => !before.tileAt(x, z));
@@ -857,12 +864,13 @@ export function createLand(scene, seed, nature) {
     if (changed) {
       const start = growing ? SHOW.glideSeconds : 0.1;
       if (recovering) {
-        // Recovery spreads in a circle from the new growth.
-        const from = watched ?? { x: 0, z: 0 };
-        const reach = Math.max(before.radius, current.radius) + Math.hypot(from.x, from.z) + 1;
+        // Recovery spreads in a circle from the new growth, or only over the part that comes back.
+        const from = (isPartly ? middleOf(better) : watched) ?? { x: 0, z: 0 };
+        const reach = isPartly ? Math.max(5, ...better.map(({ x, z }) => Math.hypot(x - from.x, z - from.z))) + 4 // the water around it changes too
+          : Math.max(before.radius, current.radius) + Math.hypot(from.x, from.z) + 1;
         const speed = reach / SHOW.waveSeconds;
         wave = {
-          old: drawn, start, from, speed,
+          old: drawn, start, from, speed, fadesAt: isPartly ? reach : Infinity,
           // From ruins to healthy is the grandest; one stage is gentler.
           power: 0.25 + 0.75 * (most / (STAGES.length - 1)),
           width: Math.max(SHOW.frontWidth, speed * SHOW.frontSeconds),
@@ -879,7 +887,7 @@ export function createLand(scene, seed, nature) {
     }
 
     const group = new THREE.Group();
-    if (wave?.power) group.add(drawSparks(current, sparks.material, wave.power));
+    if (wave?.power) group.add(drawSparks(isPartly ? { ...current, tiles: new Map(better.map((tile) => [`${tile.x},${tile.z}`, tile])) } : current, sparks.material, wave.power));
     let lift = null;
     if (rising.length) {
       // Both shapes have the same corners in the same order, so one can turn into the other.
@@ -963,18 +971,21 @@ export function createLand(scene, seed, nature) {
     if (lift) moveLift(0);
 
     if (!watched) return null;
+    if (isPartly) return { ...middleOf(better), recovering: true };
     // Something high up is seen further back, so the view moves there to have it in the middle.
     const high = Math.max(0, ...strange.map((p) => p.floats ?? 0)) * 1.1;
     return { x: watched.x - high, z: watched.z - high, recovering: changed && recovering };
   }
 
   function moveWave(now) {
-    const { old, start, seconds, from, speed, width, power, fade } = show.wave;
+    const { old, start, seconds, from, speed, width, fade, fadesAt } = show.wave;
     const passed = progress(now, start, seconds) * seconds;
     if (fade) {
       drawn.materials.setFade(fade.picture, passed, 1);
       old.materials.setFade(fade.picture, passed, -1);
     } else {
+      // Past the part that comes back, the edge of the circle dies away over the land that still sleeps.
+      const power = show.wave.power * (1 - progress(speed * passed, fadesAt, 3));
       drawn.materials.setWave(from.x, from.z, speed * passed, 1, width, power);
       old.materials.setWave(from.x, from.z, speed * passed, -1, width, power);
       sparks.set(from.x, from.z, speed * passed, speed);

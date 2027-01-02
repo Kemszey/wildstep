@@ -6,7 +6,7 @@ export const TEST_SAVE = 'wildstep-test-save';
 
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
-export const NEWEST = 6; // the version of the saves this app writes
+export const NEWEST = 7; // the version of the saves this app writes
 
 export function looksRight(save) {
   return save !== null && typeof save === 'object' && Number.isInteger(save.version) && save.version >= 1 && save.version <= NEWEST

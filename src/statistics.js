@@ -1,7 +1,7 @@
 // What the statistics know: totals, averages, streaks. No drawing happens here.
 // Nothing extra is saved: all of it follows from the entries.
-import { DECAY, PAUSE, STATISTICS, STEPS } from './settings.js';
-import { addDays, advanceTo, dayNumber, pausesOn, startsAfresh, usualSteps } from './rules.js';
+import { PAUSE, STATISTICS, STEPS } from './settings.js';
+import { addDays, advanceTo, dayNumber, pausesOn, repairToday, usualSteps, wasLongAway } from './rules.js';
 
 export const kmOf = (steps) => steps * STATISTICS.metresPerStep / 1000;
 export const entriesUntil = (save, today) => save.entries.filter(({ date }) => date <= today).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -43,22 +43,10 @@ export function sumUp(save, today) {
   };
 }
 
-// How neglected the land is, in days, for the heartbeat. Missed days add up, and each active day repairs
-// one stage, as in `afterWalking` in rules.js. So after a break it recovers together with the land, while
-// the days of neglect in a row are 0 at once. What is beyond repair begins anew, healthy.
-export function pulseOf(save, today) {
-  const entries = new Map(save.entries.map((entry) => [entry.date, entry]));
-  const first = [...entries.keys()].sort()[0];
-  let neglect = 0;
-  for (let day = first; day && day <= today; day = addDays(day, 1)) {
-    const entry = entries.get(day);
-    if (entry?.growth) {
-      const better = DECAY.stages.findLastIndex(({ newest }) => neglect >= newest) - 1;
-      neglect = better < 0 || neglect >= DECAY.lostAfter ? 0 : DECAY.stages[better].newest;
-    } else if (!entry?.paused && day < today) neglect += 1; // today is not over yet
-  }
-  return neglect;
-}
+// How neglected the land is, in days, for the heartbeat. Missed days add up, and each active day makes up
+// for one of them, with 30 at most. So after a break it recovers together with the land, while the days of
+// neglect in a row are 0 at once.
+export const pulseOf = (save, today) => repairToday(save, today).neglect;
 
 // Whether today has more steps than any day before it. The first day beats nothing, as in `beaten` above.
 export function isRecord(save, today) {
@@ -68,14 +56,14 @@ export function isRecord(save, today) {
 
 // Today's steps against the rolling average. `needed` is where a day begins to count, and `beaten` says
 // whether the average was reached. The very first day always counts, and has no average yet. The first day
-// back on a lost land (`afresh`) always counts too.
+// back after a long time (`longAway`) always counts too.
 export function todayOf(save, today) {
   const entry = save.entries.find(({ date }) => date === today);
   const first = !save.entries.some(({ date, growth }) => date < today && growth);
   const [steps, usual] = [entry?.steps ?? 0, usualSteps(save, today)];
   const average = Math.round(usual);
-  const afresh = !first && startsAfresh(advanceTo(save, today));
-  const needed = first || afresh ? 1 : Math.ceil(usual * STEPS.smallShare);
+  const longAway = !first && wasLongAway(advanceTo(save, today));
+  const needed = first || longAway ? 1 : Math.ceil(usual * STEPS.smallShare);
   const counts = Boolean(entry?.growth);
-  return { steps, average: first ? null : average, needed, first, afresh, rested: Boolean(entry?.paused), counts, beaten: !first && counts && steps >= average };
+  return { steps, average: first ? null : average, needed, first, longAway, rested: Boolean(entry?.paused), counts, beaten: !first && counts && steps >= average };
 }

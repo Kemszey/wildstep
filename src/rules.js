@@ -7,16 +7,19 @@
 //   entries        every day's steps, and what that day grew (or null). A day can be `paused`.
 //                  Until it is locked it also remembers what it grew before (`held`)
 //   land           what has grown, up to the last finished day, oldest first
-//   cleared        tiles of older land that was lost; bare, and free to grow on again
+//   cleared        bare tiles, free to grow on again. Only older saves have them: until January 2027 a
+//                  land was cleared after 30 missed days. Now nothing that has grown is ever lost
 //   closedThrough  the last finished day; those days never change again
 //   missed         days in a row without an entry that counts
+//   mend, repair   what is still to be healed after an absence, see repair.js
 //
 // Days are written as text, such as '2026-12-24'.
-import { DECAY, GROWTH, PAUSE, STEPS } from './settings.js';
+import { DECAY, GROWTH, PAUSE, REPAIR, STEPS } from './settings.js';
 import { groundKeys, landUnder, placeGrowth, randomAt } from './world.js';
 import { anomaliesOn, isShown, placeAnomaly } from './anomalies.js';
 import { chancesIn, natureOf, natureOn } from './nature.js';
 import { planRiver } from './rivers.js';
+import { repairDay } from './repair.js';
 import { courseOf } from './rift.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -31,7 +34,7 @@ export function addDays(day, count) {
 }
 
 export function newSave(seed, nature = natureOf(seed)) {
-  return { version: 6, seed, nature, closedThrough: null, missed: 0, entries: [], land: [], cleared: [] };
+  return { version: 7, seed, nature, closedThrough: null, missed: 0, mend: 0, repair: null, entries: [], land: [], cleared: [] };
 }
 
 // Reads what was typed: "6200", "6 200", "6,200" and "6.200" all mean 6200.
@@ -76,29 +79,22 @@ function pickKind(seed, day, nature) {
   return kinds[0][0];
 }
 
-// After too many missed days nothing can be repaired. The ruins stay until the
-// next walk, which clears them. The land itself is kept, bare, to grow on again.
-export const startsAfresh = ({ missed }) => missed >= DECAY.lostAfter;
-
-function startingPoint(save) {
-  const { land, cleared } = save;
-  if (!startsAfresh(save)) return { land, cleared };
-  const tiles = new Map([...cleared, ...land.flatMap((thing) => thing.tiles)].map((tile) => [String(tile), tile]));
-  return { land: [], cleared: [...tiles.values()] };
-}
+// Whether someone has been away for so long that their first day back always counts.
+export const wasLongAway = ({ missed }) => missed >= DECAY.longAway;
 
 function growthFor(save, day, steps) {
   if (steps === 0) return null;
   const first = countingBefore(save, day).length === 0;
   const usual = usualSteps(save, day);
-  // The first day back on a lost land always counts, like the very first day. Nothing else is special
-  // about it: what grows, and how large, follows the same rules as on any other day.
-  if (!first && !startsAfresh(save) && steps < usual * STEPS.smallShare) return null;
+  // The first day back after a long time always counts, like the very first day.
+  if (!first && !wasLongAway(save) && steps < usual * STEPS.smallShare) return null;
 
   const already = heldOn(save, day);
-  const size = Math.min(GROWTH.largest, Math.max(first ? 1 : GROWTH.smallest, steps / usual));
+  // On repair days most of the effort goes into repair, and only something small is new.
+  const isRepairing = save.repair || save.missed >= REPAIR.slight;
+  const size = Math.min(isRepairing ? REPAIR.newGrowth : GROWTH.largest, Math.max(first ? 1 : GROWTH.smallest, steps / usual));
   // An empty land begins with a campfire.
-  const { land, cleared } = startingPoint(save);
+  const { land, cleared } = save;
   const nature = natureOn(save.nature, day);
   const kind = already?.kind ?? (land.length === 0 ? GROWTH.firstKind : pickKind(save.seed, day, nature));
   return placeGrowth(save.seed, land, cleared, dayNumber(day), {
@@ -136,6 +132,7 @@ export function upgrade(save) {
     result = { ...result, version: 5, nature: nature && { ...nature, river: planRiver(seed, farthest), rift: null, sea: null } }; // only new lands can have a rift or a sea
   }
   if (result.version === 5) result = { ...result, version: 6 }; // from here on a day can be paused
+  if (result.version === 6) result = { ...result, version: 7, mend: 0, repair: null }; // and an absence takes days to repair
   return result;
 }
 
@@ -156,15 +153,17 @@ function daysUntil(stage, position, count) {
 const stageIndex = (neglect, position, count) =>
   DECAY.stages.findLastIndex((stage) => neglect >= daysUntil(stage, position, count));
 
-// A walking day moves everything back by one visible stage and adds the new growth.
+const stageOf = (thing, i, count) => {
+  const index = Math.max(stageIndex(thing.neglect, i, count), (thing.hurt ?? 0) - 1);
+  return { index, name: thing.scar ?? DECAY.stages[index]?.name ?? 'healthy' };
+};
+
+// An active day repairs, and adds the new growth.
 function afterWalking(save, entry) {
-  const { land, cleared } = startingPoint(save);
-  const repaired = land.map((thing, i) => {
-    const better = stageIndex(thing.neglect, i, land.length) - 1;
-    const neglect = better < 0 ? 0 : daysUntil(DECAY.stages[better], i, land.length + 1);
-    return { ...thing, neglect };
-  });
-  return { land: [...repaired, { ...finished(entry.growth), date: entry.date, neglect: 0 }], cleared };
+  const { land, repair, mend } = repairDay(save, {
+    day: dayNumber(entry.date), date: entry.date, steps: entry.steps, usual: usualSteps(save, entry.date),
+  }, stageOf);
+  return { land: [...land, { ...finished(entry.growth), date: entry.date, neglect: 0 }], cleared: save.cleared, repair, mend };
 }
 
 const closedEntry = ({ held, typed, ...entry }) => entry;
@@ -179,7 +178,7 @@ function closeDay(save, day) {
   }
   const entries = entry ? save.entries.map((e) => (e === entry ? closedEntry(e) : e)) : save.entries;
   if (entry?.paused) return { ...save, entries, closedThrough: day }; // nothing gained, nothing lost
-  const land = save.land.map((thing) => ({ ...thing, neglect: thing.neglect + 1 }));
+  const land = save.land.map((thing) => (thing.scar ? thing : { ...thing, neglect: thing.neglect + 1 }));
   return { ...save, entries, closedThrough: day, missed: save.missed + 1, land };
 }
 
@@ -270,15 +269,16 @@ export function landToday(save, today) {
   return land.map(({ anomaly, ...thing }, i) => ({
     ...thing,
     ...(isShown(anomaly) && { anomaly }), // retired kinds stay in the save, but are not shown
-    stage: DECAY.stages[stageIndex(thing.neglect, i, land.length)]?.name ?? 'healthy',
+    stage: stageOf(thing, i, land.length).name,
   }));
 }
 
-// Bare tiles left from land that was lost.
-export const clearedToday = (save, today) => stateToday(save, today).cleared;
+// How far the land has come back after an absence: the repair days, if there are any now, and how neglected
+// it is in days, which is as many as it still takes to repair.
+export function repairToday(save, today) {
+  const { repair, mend, missed, land } = stateToday(save, today);
+  return { repair, neglect: Math.max(repair?.left ?? 0, mend) + missed, scars: land.filter(({ scar }) => scar).length, missed };
+}
 
-// Whether the next walk will start afresh instead of repairing.
-export const isLost = (save, today) => {
-  const { missed, land } = stateToday(save, today);
-  return land.length > 0 && missed >= DECAY.lostAfter;
-};
+// Bare tiles left from land that was cleared, in older saves.
+export const clearedToday = (save, today) => stateToday(save, today).cleared;

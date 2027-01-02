@@ -1,6 +1,6 @@
 // Checks the rules. Open tests.html to run these. They never touch any save.
 import {
-  addAnomaly, addDays, advanceTo, clearedToday, enterSteps, isLost, isLocked, isUnusuallyHigh, landToday, newSave, parseSteps, pausesOn, pauseToday, usualSteps,
+  addAnomaly, addDays, advanceTo, clearedToday, enterSteps, isLocked, isUnusuallyHigh, landToday, newSave, parseSteps, pausesOn, pauseToday, repairToday, usualSteps, wasLongAway,
 } from './rules.js';
 import { createStore } from './save.js';
 import { isRecord, pulseOf, sumUp, todayOf } from './statistics.js';
@@ -23,10 +23,12 @@ import { lookAt, recommendationFor, reminderFor } from './install.js';
 import { boxShare, findLakes, createWorld, tileKey } from './world.js';
 import { chancesIn, natureOf, placesIn } from './nature.js';
 import { createLandscape } from './landscape.js';
+import { createLand } from './land.js';
 import { daylight, offsetIn, sunAt } from './sun.js';
 import { countdownAt } from './countdown.js';
-import { ANOMALIES, BLOOMS, BOATS, BRIDGES, COLOURS, COUNTDOWN, CROP_NAMES, DECAY, GROWTH, HOUSES, NATURE, PALETTES, SEA, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS, PLACES } from './settings.js';
+import { ANOMALIES, BLOOMS, BOATS, BRIDGES, COLOURS, COUNTDOWN, CROP_NAMES, GROWTH, HOUSES, NATURE, PALETTES, SEA, SEASONS, STAGE_LOOK, SUMMER_FLOWERS, WOODS, PLACES } from './settings.js';
 import { createMaterials, drawStones } from './materials.js';
+import { gloomOf } from './gloom.js';
 import { crownOf, drawLeaves } from './leaves.js';
 import { planFade } from './fading.js';
 import { CITY, findTowns, SHAPES } from './towns.js';
@@ -127,7 +129,7 @@ test('Changing today changes the size, never the kind', () => {
     const small = enterSteps(before, day(n), 2000);
     const big = enterSteps(small, day(n), 10000);
     same(growthOn(big, n).kind, growthOn(small, n).kind, 'kind');
-    same([growthOn(small, n).size, growthOn(big, n).size], [0.4, 2], 'size');
+    same([growthOn(small, n).size, growthOn(big, n).size], [0.4, n <= 10 ? 2 : 0.5], 'size'); // on repair days new things stay small
     same(big.entries.length, 2, 'entries');
     const downAndUp = enterSteps(enterSteps(big, day(n), 0), day(n), 10000);
     same(downAndUp, big, 'after going to 0 and back');
@@ -158,69 +160,138 @@ test('The newest growth decays first', () => {
   same(stages(save, 4), ['healthy', 'healthy', 'dim'], '1 missed day');
   same(stages(save, 13), ['dim', 'dim', 'weeds'], '10 missed days');
   same(stages(save, 29), ['ruins', 'ruins', 'ruins'], '26 missed days');
-  // In a large land the oldest holds out longer, but all of it is in ruins before it is lost.
+  // In a large land the oldest holds out longer, but all of it is in ruins within 30 days.
   const large = walk(Array(60).fill(5000));
   const ends = [1, 5, 10, 14, 20, 26, 29].map((missed) => { const all = stages(large, 60 + missed); return [all[0], all.at(-1)]; });
   same(ends, [['healthy', 'dim'], ['dim', 'dim'], ['dim', 'weeds'], ['weeds', 'weeds'], ['weeds', 'ruins'], ['ruins', 'ruins'], ['ruins', 'ruins']], 'oldest and newest');
 });
 
-test('Each walking day repairs one stage, and new growth is healthy', () => {
-  let save = walk([5000]);
-  const seen = [];
-  for (let n = 21; n < 24; n++) {
-    save = enterSteps(save, day(n), 5000);
-    seen.push(stages(save, n));
+// Comes back on day `n` and is active every day, with `effort` times the average from before, until the
+// land is as healed as it will ever be. `days` says how many days that took.
+function comeBack(save, n, effort = 1) {
+  const began = n;
+  do {
+    const usual = repairToday(save, day(n)).repair?.usual ?? usualSteps(save, day(n));
+    save = enterSteps(save, day(n), Math.ceil(usual * effort));
+  } while (repairToday(save, day(n)).neglect > 0 && ++n < began + 60);
+  return { save, last: n, days: n - began + 1, scars: repairToday(save, day(n)).scars };
+}
+
+test('Under 10 missed days everything heals, in as many active days', () => {
+  const old = walk(Array(40).fill(6000));
+  for (const away of [1, 2, 5, 9]) {
+    const { save, last, days, scars } = comeBack(old, 40 + away);
+    same([days, scars], [away, 0], `${away} days away`);
+    same(new Set(stages(save, last)).size, 1, 'all healthy');
+    if (comeBack(old, 40 + away, 3).days > days) throw new Error('More steps must not take longer');
   }
-  same(seen, [['weeds', 'healthy'], ['dim', 'healthy', 'healthy'], Array(4).fill('healthy')]);
+  const first = stages(enterSteps(old, day(45), 6000), 45);
+  if (first[0] !== 'healthy' || !first.includes('dim')) throw new Error('It heals from the heart outwards, a part each day');
 });
 
-test('Repair is exactly one stage for old and new growth, however long the gap', () => {
-  const order = ['healthy', 'dim', 'weeds', 'ruins'];
-  for (const size of [1, 2, 5, 40]) {
-    for (let gap = 0; gap < DECAY.lostAfter; gap++) {
-      const save = walk(Array(size).fill(5000));
-      const n = size + gap;
-      const before = stages(save, n);
-      const after = stages(enterSteps(save, day(n), 5000), n);
-      same(after.slice(0, -1), before.map((s) => order[Math.max(0, order.indexOf(s) - 1)]), `${size} things, ${gap} days`);
-      same(after.at(-1), 'healthy');
-    }
+test('After a long absence a part is saved, and the rest stays behind as scars', () => {
+  const size = 40;
+  const old = walk(Array(size).fill(6000), newSave(150));
+  const saved = (away, effort) => { const { days, scars } = comeBack(old, size + away, effort); return [days, Math.round(100 * (1 - scars / size))]; };
+  const close = ([days, share], [d, s], what) => { if (days !== d || Math.abs(share - s) > 3) throw new Error(`${what}: ${days} days, ${share}%`); };
+  close(saved(30, 1), [30, 60], '30 average days');
+  close(saved(30, 3), [30, 85], '30 very strong days');
+  same(saved(200, 1), saved(30, 1), 'never more than 30 repair days, and no harder after that');
+  close(saved(20, 1), [20, 85], '20 days away');
+  for (const away of [20, 25, 29, 30, 100]) if (saved(away, 20)[1] >= 100) throw new Error(`${away} days away, and everything was saved`);
+});
+
+test('From 10 to 19 missed days it is up to chance whether something small stays behind', () => {
+  const left = (away) => Array.from({ length: 24 }, (_, seed) => comeBack(walk(Array(12).fill(6000), newSave(seed + 1, null)), 12 + away).scars);
+  const [ten, nineteen] = [left(10), left(19)];
+  const share = (list) => list.filter((n) => n > 0).length / list.length;
+  if (!(share(ten) > 0 && share(ten) < 0.5 && share(nineteen) > 0.5 && share(nineteen) < 1)) throw new Error(`${share(ten)} and ${share(nineteen)}`);
+  same(Math.max(...ten, ...nineteen), 1, 'never more than something small');
+  same(left(10), ten, 'the same each time');
+});
+
+test('The first day back restores something, and everything around it stays in decay', () => {
+  for (const away of [12, 25, 50]) {
+    const old = walk(Array(40).fill(6000), newSave(150));
+    const few = (steps) => { const list = stages(enterSteps(old, day(40 + away), steps), 40 + away).slice(0, 40); return list.filter((stage) => stage === 'healthy').length; };
+    const [usual, most] = [few(6000), few(18000)];
+    if (usual < 1 || usual > 6 || most < usual) throw new Error(`${away} days away: ${usual}, and ${most} with many steps`);
+    const now = enterSteps(old, day(40 + away), 18000);
+    same(landToday(now, day(40 + away)).at(-1).size, 0.5, 'and one small new thing');
+    same(stages(enterSteps(now, day(40 + away), 6000), 40 + away), stages(enterSteps(old, day(40 + away), 6000), 40 + away), 'an update is as if it was entered at once');
   }
 });
 
+test('Only active days use up repair days', () => {
+  let save = walk(Array(30).fill(6000));
+  save = enterSteps(save, day(60), 6000);
+  const left = (n) => repairToday(save, day(n)).repair.left;
+  same(left(60), 29);
+  save = pauseToday(save, day(61));
+  save = enterSteps(save, day(62), 100); // too few
+  same([left(61), left(62), left(65)], [29, 29, 29], 'rest, too few steps, and missed days');
+  save = enterSteps(save, day(65), 6000);
+  same(left(65), 28);
+});
+
+test('A scar stays as it is for good', () => {
+  const { save, last } = comeBack(walk(Array(30).fill(6000), newSave(150)), 60);
+  const scarsOn = (land, n) => landToday(land, day(n)).filter(({ scar }) => scar).map(({ date, stage, neglect }) => [date, stage, neglect]);
+  const scars = scarsOn(save, last);
+  if (scars.length < 8 || scars.some(([, stage]) => stage !== 'ruins')) throw new Error(JSON.stringify(scars));
+  same(scarsOn(save, last + 15), scars, 'neglect adds nothing to it');
+  const later = comeBack(save, last + 1 + 5);
+  same(scarsOn(later.save, later.last), scars, 'and steps repair nothing of it');
+  const size = growthOn(enterSteps(later.save, day(later.last + 1), 12000), later.last + 1).size;
+  if (size <= 0.5) throw new Error('From now on all steps are for new things again');
+});
+
+test('Going away again during the repair days saves nothing that was lost', () => {
+  const old = walk(Array(40).fill(6000), newSave(150));
+  const { scars } = comeBack(old, 70);
+  let save = old;
+  for (let n = 70; n < 99; n++) save = enterSteps(save, day(n), 6000); // one repair day left
+  const again = comeBack(save, 99 + 10);
+  if (again.scars < scars - 1) throw new Error(`${again.scars} scars, and ${scars} without going away again`);
+});
+
+test('The state of the water changes slowly from place to place', () => {
+  let save = walk(Array(90).fill(6000), newSave(150));
+  for (let n = 130; n < 140; n++) save = enterSteps(save, day(n), 6000);
+  const { tiles } = createLandscape(150, landToday(save, day(139)));
+  const gloomAt = gloomOf(tiles);
+  const wet = [...tiles.values()].filter(({ kind }) => kind === 'sea' || kind === 'river');
+  const levels = wet.map(({ x, z }) => gloomAt(x, z));
+  if (Math.min(...levels) > 0.1 || Math.max(...levels) < 2.9) throw new Error('There should be clear and dead water');
+  for (const { x, z } of wet) for (const [dx, dz] of [[0.2, 0], [0, 0.2]]) if (Math.abs(gloomAt(x + dx, z + dz) - gloomAt(x, z)) > 0.45) throw new Error(`a step at ${x},${z}`);
+  const healed = comeBack(save, 140);
+  const clear = gloomOf(createLandscape(150, landToday(healed.save, day(healed.last))).tiles);
+  same(Math.max(...wet.map(({ x, z }) => (tiles.get(tileKey(x, z)).kind === 'sea' ? clear(x, z) : 0))) < 1.5, true, 'the sea is clear again');
+});
 test('Lowering today below 30% takes back the repair and the growth', () => {
   const save = enterSteps(walk([5000]), day(11), 5000);
   same(landToday(save, day(11)).length, 2);
   same(stages(enterSteps(save, day(11), 10), 11), ['weeds']);
 });
 
-test('Within 30 days things can be repaired; after that a walk starts afresh', () => {
-  const save = walk([5000, 5000]);
-  same(isLost(save, day(31)), false, '29 missed days');
-  same(landToday(enterSteps(save, day(31), 5000), day(31)).length, 3, 'repaired after 29');
-  same(isLost(save, day(32)), true, '30 missed days');
-  same(landToday(save, day(32)).length, 2, 'ruins still standing after 30');
-  same(landToday(enterSteps(save, day(32), 5000), day(32)).length, 1, 'afresh after 30');
-  same(isLost(enterSteps(save, day(32), 5000), day(32)), false, 'no longer lost once walked');
-});
-
-test('The first day back on a lost land always counts, but is nothing special', () => {
+test('The first day back after 30 missed days always counts, but is nothing special', () => {
+  const isLongAway = (land, on) => { const at = advanceTo(land, on); return wasLongAway(at) && !at.entries.some((e) => e.date === on && e.growth); };
   const save = walk(Array(20).fill(10000)); // the last steps are on day 19, so 30 days are missed on day 50
   const back = (n, steps, from = save) => enterSteps(from, day(n), steps);
   same([1, 2999].map((steps) => growthOn(back(49, steps), 49)), [null, null], 'after 29 missed days the 30% still holds');
-  same([growthOn(back(50, 0), 50), isLost(back(50, 0), day(50))], [null, true], 'no steps are no comeback');
+  same([growthOn(back(50, 0), 50), isLongAway(back(50, 0), day(50))], [null, true], 'no steps are no comeback');
   const sizes = [1, 2999, 10000, 90000].map((steps) => growthOn(back(50, steps), 50).size);
-  same(sizes, [0.3, 0.3, 1, 3], 'as large as on any other day');
+  same(sizes, [0.3, 0.3, 0.5, 0.5], 'as large as on any other repair day');
   for (const steps of [1, 90000]) {
     const now = back(50, steps);
-    same(landToday(now, day(50)).map((t) => [t.kind, t.village.campfire, t.stage]), [['settlement', true, 'healthy']], 'only a campfire');
-    same([isLost(now, day(50)), sumUp(now, day(50)).streak, sumUp(now, day(50)).away, timeline(now, day(50)).at(-1).few], [false, 1, 0, false]);
+    same([stages(now, 50).length, stages(now, 50).at(-1)], [21, 'healthy'], 'everything is still there');
+    same([isLongAway(now, day(50)), sumUp(now, day(50)).streak, sumUp(now, day(50)).away, timeline(now, day(50)).at(-1).few], [false, 1, 0, false]);
   }
   same(growthOn(back(51, 100, back(50, 100)), 51), null, 'the day after, the 30% holds again');
-  same(landToday(back(50, 10000, back(50, 100)), day(50))[0].spots, landToday(back(50, 10000), day(50))[0].spots, 'an update moves nothing');
-  // Resting on a lost land changes nothing about it.
+  same(landToday(back(50, 10000, back(50, 100)), day(50)).at(-1).spots, landToday(back(50, 10000), day(50)).at(-1).spots, 'an update moves nothing');
+  // Resting changes nothing about it.
   const rested = pauseToday(save, day(50));
-  same([isLost(rested, day(51)), growthOn(back(51, 100, rested), 51).size], [true, 0.3]);
+  same([isLongAway(rested, day(51)), growthOn(back(51, 100, rested), 51).size], [true, 0.3]);
   // What the app says and shows.
   const before = todayOf(save, day(50)), few = todayOf(back(50, 800), day(50));
   same([before.needed, few.counts, few.beaten, todayOf(save, day(49)).needed], [1, true, false, 3000]);
@@ -230,31 +301,35 @@ test('The first day back on a lost land always counts, but is nothing special', 
   }
 });
 
-test('Starting afresh keeps every tile, clears the ruins and lights a campfire', () => {
-  const old = walk(Array(40).fill(5000), newSave(8));
-  const tilesOf = (save, n) => createLandscape(8, landToday(save, day(n)), clearedToday(save, day(n))).tiles;
-  const before = tilesOf(old, 80);
-  let save = enterSteps(old, day(80), 5000);
-  const after = tilesOf(save, 80);
-  same([...before.keys()].every((key) => after.has(key)), true, 'every tile kept');
-  same([...after.values()].every((tile) => tile.stage === 'healthy'), true, 'no decay left');
-  same(landToday(save, day(80)).map((t) => [t.kind, t.village.campfire, t.stage]), [['settlement', true, 'healthy']]);
-  same(save.entries.length, 41, 'entries kept');
-
-  // Taking the entry back brings the ruins back too.
-  same(landToday(enterSteps(save, day(80), 0), day(80)).length, 40, 'ruins back');
-
-  // The old land fills up again before it gets much bigger, and never shrinks.
-  for (let n = 81; n < 100; n++) save = enterSteps(save, day(n), 5000);
-  const regrown = tilesOf(save, 99);
-  same([...before.keys()].every((key) => regrown.has(key)), true, 'still every tile');
-  if (regrown.size > before.size * 1.15) throw new Error(`Grew from ${before.size} to ${regrown.size}`);
-
-  // Losing it a second time keeps it all again.
-  const twice = enterSteps(save, day(150), 5000);
-  same([...regrown.keys()].every((key) => tilesOf(twice, 150).has(key)), true, 'kept twice');
+test('A land is never lost, however long someone stays away', () => {
+  for (const seed of [8, 150]) {
+    const old = walk(Array(40).fill(5000), newSave(seed));
+    const plain = (save, n) => landToday(save, day(n)).map(({ stage, neglect, hurt, scar, ...thing }) => thing);
+    const tilesOf = (save, n) => createLandscape(seed, landToday(save, day(n)), clearedToday(save, day(n))).tiles;
+    for (const away of [29, 30, 31, 50, 300]) {
+      const n = 40 + away;
+      same(stages(old, n), Array(40).fill('ruins'), `${away} days: ruins`);
+      const save = enterSteps(old, day(n), 5000);
+      same(plain(save, n).slice(0, 40), plain(old, n), `${away} days: nothing is gone or moved`);
+      const [before, after] = [tilesOf(old, n), tilesOf(save, n)];
+      same([...before.keys()].every((key) => after.has(key)), true, 'every tile kept');
+      same(stages(enterSteps(save, day(n), 0), n), Array(40).fill('ruins'), 'taking the steps back brings the ruins back');
+      const { save: later, last } = comeBack(save, n + 1);
+      same(plain(later, last).slice(0, 40), plain(old, n), `${away} days: nor at the end of the repair days`);
+    }
+  }
 });
 
+test('What an older version has cleared stays as it is, and is grown over again', () => {
+  const closed = advanceTo(walk(Array(30).fill(5000), newSave(8)), day(31));
+  const bare = [...new Map(closed.land.flatMap(({ tiles }) => tiles).map((tile) => [String(tile), tile])).values()];
+  let save = { ...closed, land: [], cleared: bare };
+  for (let n = 62; n < 72; n++) save = enterSteps(save, day(n), 5000);
+  const { tiles } = createLandscape(8, landToday(save, day(71)), clearedToday(save, day(71)));
+  same(bare.every(([x, z]) => tiles.has(tileKey(x, z))), true, 'every tile kept');
+  same(landToday(save, day(71)).length, 10);
+  same(landToday(save, day(71))[0].kind, 'settlement', 'begun with a camp');
+});
 test('On a small land everything fades nearly together', () => {
   const save = walk(Array(5).fill(5000));
   same(stages(save, 7), Array(5).fill('dim'), '2 missed days');
@@ -356,7 +431,7 @@ test('A backup brings back exactly the same land, in every kind of land', () => 
 test('Backups of older versions can still be opened', () => {
   const { nature, ...old } = { ...walk(Array(20).fill(6000), newSave(77, null)), version: 3 };
   const { save } = unpack(pack(old, { made: day(19), test: false }), { today: day(19), test: false });
-  same([save.version, save.land, save.entries], [6, old.land, old.entries]);
+  same([save.version, save.land, save.entries], [7, old.land, old.entries]);
 });
 
 test('Damaged, strange, newer and test files are refused, with a reason', () => {
@@ -368,7 +443,7 @@ test('Damaged, strange, newer and test files are refused, with a reason', () => 
   refused(open(text.replace('6000', '6001')), 'damaged');
   refused(open(pack({ ...save, seed: 'x' }, { made: day(2), test: false })), 'damaged');
   refused(open(pack({ ...save, land: [{}] }, { made: day(2), test: false })), 'damaged');
-  refused(open(pack({ ...save, version: 7 }, { made: day(2), test: false })), 'newer version');
+  refused(open(pack({ ...save, version: 8 }, { made: day(2), test: false })), 'newer version');
   refused(open(text.replace('"format":1', '"format":2')), 'newer version');
   refused(open(pack(save, { made: day(2), test: true })), 'test mode');
   same(open(text, true)().save, save, 'a real one opens in test mode');
@@ -426,17 +501,12 @@ test('The heartbeat weakens day by day and recovers together with the land', () 
   same(pulseOf(newSave(1), day(3)), 0, 'nothing yet');
   same([30, 31, 32, 36].map((n) => pulseOf(save, day(n))), [0, 1, 2, 6], 'today is not over yet');
   same(pulseOf(pauseDays(save, 30, 5), day(35)), 0, 'rest does no harm');
-  const levels = ['healthy', ...DECAY.stages.map(({ name }) => name)];
-  for (const away of [1, 5, 9, 10, 14, 19, 20, 26, 29]) {
+  for (const [away, most] of [[1, 1], [5, 5], [9, 9], [12, 12], [29, 29], [50, 30], [200, 30]]) {
     let again = save;
-    for (let n = 30 + away; n < 34 + away; n++) {
-      again = enterSteps(again, day(n), 6000);
-      const worst = Math.max(...landToday(again, day(n)).map(({ stage }) => levels.indexOf(stage)));
-      same(DECAY.stages.findLastIndex(({ newest }) => pulseOf(again, day(n)) >= newest) + 1, worst, `${away} days away, active on day ${n}`);
-    }
+    const beats = [];
+    for (let n = 30 + away; n < 34 + away; n++) { again = enterSteps(again, day(n), 6000); beats.push(pulseOf(again, day(n))); }
+    same(beats, [1, 2, 3, 4].map((done) => Math.max(0, most - done)), `${away} days away`);
   }
-  const lost = 30 + DECAY.lostAfter;
-  same([pulseOf(save, day(lost)), pulseOf(enterSteps(save, day(lost), 6000), day(lost))], [DECAY.lostAfter, 0], 'beyond repair, and a new beginning');
 });
 
 test('The rings breathe in for four seconds and out for six', () => {
@@ -577,7 +647,7 @@ test('Today has a sentence for every kind of day', () => {
   same(at(6200), 'You\'ve kept the streak alive by banking at least 3000 steps. It\'s now up to 16.');
   same(at(12000), 'You\'ve banked enough to beat your rolling average of 10000 steps.');
   same([says(walk([200]), 0), says(enterSteps(save, day(17), 5000), 17)], Array(2).fill('That was day one of a new streak.'));
-  same(says(save, 45), 'You need at least 1 step today to start a new streak.', 'on a lost land');
+  same(says(save, 45), 'You need at least 1 step today to start a new streak.', 'after a long time away');
   same(says(enterSteps(save, day(45), 200), 45), 'That was day one of a new streak.');
   same(says(pauseToday(save, day(15)), 15), 'Today, you rest. Today, you do you.\nThe world can wait.');
 });
@@ -755,7 +825,7 @@ const years = [3, 77, 12345, 4000000000].map((seed) =>
   walk(Array.from({ length: 365 }, (_, i) => 3000 + ((i * 7919 + seed) % 9000)), newSave(seed)));
 
 test('A year of growth is one piece, with no gaps or holes, for 4 seeds', () => {
-  // The last one was lost and grown over again for half a year.
+  // The last one lay in ruins for a while, and then grew for another half a year.
   let again = years[1];
   for (let n = 420; n < 600; n++) again = enterSteps(again, day(n), 3000 + ((n * 7919) % 9000));
   const lands = [...years.map((save) => [save, 364]), [again, 599]];
@@ -1824,6 +1894,28 @@ test('Boats have a deck that can be seen from above', () => {
   }
 });
 
+test('What steps aside for a road never ends up beside the land', () => {
+  // In this land a tuft of grass did, and then nothing could be drawn at all.
+  const save = walk(Array(60).fill(9000), newSave(221));
+  const { props, tileAt } = createLandscape(221, landToday(save, day(60)));
+  same(props.every(({ home }) => tileAt(...home) !== undefined), true);
+});
+
+test('A land can be drawn on every repair day, and boats that were washed ashore stay wrecks', () => {
+  for (const seed of [150, 3, 4, 6]) {
+    const nature = natureOf(seed);
+    let save = walk(Array(110).fill(9000), newSave(seed, nature));
+    const land = createLand({ add() {}, remove() {} }, seed, nature);
+    for (let n = 150; n < 181; n++) {
+      save = enterSteps(save, day(n), 9000);
+      land.update(landToday(save, day(n)), [], n % 2 === 1);
+      for (const { model, berth, stage, pen } of land.landscape().props) {
+        if (/^boat-(row|sail|fishing|cutter|ferry)$/.test(model) && !berth && stage !== 'weeds') throw new Error(`seed ${seed}, day ${n}: a ${model} without a berth`);
+      }
+    }
+  }
+});
+
 test('Boats keep to the open sea, and are home by night, in a storm and when neglected', () => {
   for (const seed of someOfEach) {
     const save = walk(Array(200).fill(6000), newSave(seed, natureOf(seed)));
@@ -1907,7 +1999,7 @@ test('A save from step 2 is upgraded without losing anything', () => {
   const storage = pretendStorage({ a: JSON.stringify(old) });
   const sorted = (things) => things.map((t) => Object.entries(t).sort(([a], [b]) => a.localeCompare(b)));
   same(sorted(landToday(createStore('a', storage).read(), day(3))), sorted(landToday(now, day(3))));
-  same(JSON.parse(storage.items.a).version, 6);
+  same(JSON.parse(storage.items.a).version, 7);
 });
 
 // A land from before characters existed, as it was saved then.
@@ -1920,7 +2012,7 @@ test('A land from before characters stays exactly as it is, and follows one from
   const old = beforeCharacters(120);
   const storage = pretendStorage({ a: JSON.stringify(old) });
   let save = createStore('a', storage).read();
-  same([save.version, save.nature.main, save.nature.since], [6, natureOf(77).main, day(120)]);
+  same([save.version, save.nature.main, save.nature.since], [7, natureOf(77).main, day(120)]);
   same([save.land, save.entries], [old.land, old.entries], 'nothing lost');
   const things = landToday(old, day(119));
   const looks = (l) => [l.roofs, l.props.map((p) => [p.key, p.colour, p.stage]), [...l.tiles.values()].map((t) => [t.x, t.z, t.kind, t.crop, t.own])];
@@ -2048,8 +2140,8 @@ test('Neglected places are dark, still and without smoke', () => {
 test('A land that fully recovers looks exactly as it did before', () => {
   let save = walk(Array(12).fill(5000), newSave(9));
   const before = createLandscape(9, landToday(save, day(11))).props.map((p) => p.key);
-  for (let n = 30; n < 34; n++) save = enterSteps(save, day(n), 5000);
-  const things = landToday(save, day(33));
+  for (let n = 21; n < 30; n++) save = enterSteps(save, day(n), 5000); // after 9 missed days
+  const things = landToday(save, day(29));
   same(things.every((t) => t.stage === 'healthy'), true, 'healthy');
   const after = createLandscape(9, things.slice(0, 12)).props.map((p) => p.key);
   same(after, before);
@@ -2085,18 +2177,18 @@ test('Decay fades patch by patch, newest first, in about 5 seconds', () => {
 test('Each sample walker lives a believable year, the same one every time', () => {
   const live = (key, days) => {
     let save = newSave(9);
-    let lost = false;
+    let isGone = false;
     for (let n = 0; n < days; n++) {
       save = liveOneDay(save, day(n), key);
-      lost ||= isLost(save, day(n));
+      isGone ||= wasLongAway(advanceTo(save, day(n)));
     }
-    return { save, lost };
+    return { save, isGone };
   };
   const walked = {};
   for (const key of Object.keys(WALKERS)) {
-    const { save, lost } = live(key, 365);
+    const { save, isGone } = live(key, 365);
     walked[key] = save.entries.length;
-    if (key !== 'patchy') same(lost, false, `${key}: land lost`);
+    if (key !== 'patchy') same(isGone, false, `${key}: away for 30 days`);
     same(save.entries.some((e) => isUnusuallyHigh({ ...save, entries: [] }, e.date, e.steps)), false, `${key}: needs confirming`);
   }
   same([walked.active, walked.steady > 340, walked.gentle > 230 && walked.gentle < 300,
