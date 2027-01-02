@@ -372,13 +372,13 @@ export function createLandscape(seed, things, cleared = [], nature = natureOf(se
         if (tileAt(x + dx, z + dz)) return;
         const [here, next] = [places[side], places[(side + 1) % 4]];
         const [p, q] = [corner(...here), corner(...next)];
+        // The way out. It follows from the order of the corners, never from the side of the tile: in a
+        // notch the flowing edge can turn a side by more than a right angle.
         const [ex, ez] = [q[2] - p[2], p[0] - q[0]];
-        // The flowing edge turns its sides, so what counts is the way each really faces.
-        if ((ex + ez) * Math.sign(ex * dx + ez * dz) / Math.hypot(ex, ez) <= -0.2) return;
         const long = Math.hypot(ex, ez);
+        if ((ex + ez) / long <= -0.2) return; // we only see the sides that face us
         const way = [-ez / long, ex / long]; // along it
-        const left = Math.sign(way[1] * dx - way[0] * dz); // which side of it the sea is on
-        const piece = { x, z, side, p, q, next: tileKey(...next), long, way, back: [-way[1] * left, way[0] * left], begin: 0 };
+        const piece = { x, z, side, p, q, next: tileKey(...next), long, way, back: [-ex / long, -ez / long], begin: 0 };
         from.set(tileKey(...here), piece);
         led.add(piece.next);
         rim.pieces.set(`${x},${z},${side}`, piece);

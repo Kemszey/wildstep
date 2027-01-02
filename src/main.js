@@ -4,7 +4,7 @@ import { createScene, prefersCalm } from './scene.js';
 import { clearedToday, landToday } from './rules.js';
 import { createClock } from './clock.js';
 import { createStore, REAL_SAVE, TEST_SAVE } from './save.js';
-import { auroraAt, blowsAt, weatherAt } from './forecast.js';
+import { auroraAt, blowsAt, shadowsOn, weatherAt } from './forecast.js';
 import { createAurora } from './aurora.js';
 import { createBeam } from './lighthouse.js';
 import { createSpray } from './spray.js';
@@ -61,7 +61,7 @@ function setUpMap(panel) {
     const year = panel?.season() ?? yearAt(latestSave, clock.today(), now.getHours());
     view.setTime(now, year);
     const own = quick ? { kind: 'clear', strength: 0 } : weatherAt(latestSave, clock.today(), now.getHours(), seasonName(year));
-    weather.set(panel?.weather() ?? own, { year, lively }, panel?.wind() ?? blowsAt(latestSave, clock.today(), now.getHours()), shown === null);
+    weather.set(panel?.weather() ?? own, { year, lively }, panel?.wind() ?? blowsAt(latestSave, clock.today(), now.getHours()), shadowsOn(latestSave, clock.today()), shown === null);
     aurora.set(!quick && (panel?.aurora() ?? auroraAt(latestSave, clock.today(), now.getHours())), shown === null);
   }
 

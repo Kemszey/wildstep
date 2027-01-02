@@ -36,7 +36,8 @@ import { createHerd } from './animals.js';
 import { createFleet } from './boats.js';
 import { placesBy } from './harbours.js';
 import { LIGHTHOUSES } from './harbourshapes.js';
-import { auroraAt, blowsAt, weatherAt } from './forecast.js';
+import { auroraAt, blowsAt, shadowsOn, weatherAt } from './forecast.js';
+import { goodStart, shareInShade } from './cloudshadows.js';
 import { homeLife } from './habits.js';
 import { NAMES, seasonName, sharesOf, yearAt } from './seasons.js';
 import { modelShape } from './models.js';
@@ -145,24 +146,28 @@ test('Today is not missed until it is over', () => {
   same(stages(walk([5000]), 2), ['dim'], 'after one missed day');
 });
 
-test('Decay: dim after 1 day, weeds after 7, ruins after 14, and ruins stay', () => {
+test('Decay: dim after 1 day, weeds after 10, ruins after 20, and ruins stay', () => {
   const save = walk([5000]);
   const after = (missed) => stages(save, missed + 1);
-  same([0, 1, 6, 7, 13, 14, 28, 400].map((n) => after(n)[0]),
+  same([0, 1, 9, 10, 19, 20, 30, 400].map((n) => after(n)[0]),
     ['healthy', 'dim', 'dim', 'weeds', 'weeds', 'ruins', 'ruins', 'ruins']);
 });
 
 test('The newest growth decays first', () => {
   const save = walk([5000, 5000, 5000]);
   same(stages(save, 4), ['healthy', 'healthy', 'dim'], '1 missed day');
-  same(stages(save, 10), ['dim', 'dim', 'weeds'], '7 missed days');
-  same(stages(save, 23), ['ruins', 'ruins', 'ruins'], '20 missed days');
+  same(stages(save, 13), ['dim', 'dim', 'weeds'], '10 missed days');
+  same(stages(save, 29), ['ruins', 'ruins', 'ruins'], '26 missed days');
+  // In a large land the oldest holds out longer, but all of it is in ruins before it is lost.
+  const large = walk(Array(60).fill(5000));
+  const ends = [1, 5, 10, 14, 20, 26, 29].map((missed) => { const all = stages(large, 60 + missed); return [all[0], all.at(-1)]; });
+  same(ends, [['healthy', 'dim'], ['dim', 'dim'], ['dim', 'weeds'], ['weeds', 'weeds'], ['weeds', 'ruins'], ['ruins', 'ruins'], ['ruins', 'ruins']], 'oldest and newest');
 });
 
 test('Each walking day repairs one stage, and new growth is healthy', () => {
   let save = walk([5000]);
   const seen = [];
-  for (let n = 15; n < 18; n++) {
+  for (let n = 21; n < 24; n++) {
     save = enterSteps(save, day(n), 5000);
     seen.push(stages(save, n));
   }
@@ -172,7 +177,7 @@ test('Each walking day repairs one stage, and new growth is healthy', () => {
 test('Repair is exactly one stage for old and new growth, however long the gap', () => {
   const order = ['healthy', 'dim', 'weeds', 'ruins'];
   for (const size of [1, 2, 5, 40]) {
-    for (let gap = 0; gap < 28; gap++) {
+    for (let gap = 0; gap < DECAY.lostAfter; gap++) {
       const save = walk(Array(size).fill(5000));
       const n = size + gap;
       const before = stages(save, n);
@@ -184,19 +189,45 @@ test('Repair is exactly one stage for old and new growth, however long the gap',
 });
 
 test('Lowering today below 30% takes back the repair and the growth', () => {
-  const save = enterSteps(walk([5000]), day(8), 5000);
-  same(landToday(save, day(8)).length, 2);
-  same(stages(enterSteps(save, day(8), 10), 8), ['weeds']);
+  const save = enterSteps(walk([5000]), day(11), 5000);
+  same(landToday(save, day(11)).length, 2);
+  same(stages(enterSteps(save, day(11), 10), 11), ['weeds']);
 });
 
-test('Within 28 days things can be repaired; after that a walk starts afresh', () => {
+test('Within 30 days things can be repaired; after that a walk starts afresh', () => {
   const save = walk([5000, 5000]);
-  same(isLost(save, day(29)), false, '27 missed days');
-  same(landToday(enterSteps(save, day(29), 5000), day(29)).length, 3, 'repaired after 27');
-  same(isLost(save, day(30)), true, '28 missed days');
-  same(landToday(save, day(30)).length, 2, 'ruins still standing after 28');
-  same(landToday(enterSteps(save, day(30), 5000), day(30)).length, 1, 'afresh after 28');
-  same(isLost(enterSteps(save, day(30), 5000), day(30)), false, 'no longer lost once walked');
+  same(isLost(save, day(31)), false, '29 missed days');
+  same(landToday(enterSteps(save, day(31), 5000), day(31)).length, 3, 'repaired after 29');
+  same(isLost(save, day(32)), true, '30 missed days');
+  same(landToday(save, day(32)).length, 2, 'ruins still standing after 30');
+  same(landToday(enterSteps(save, day(32), 5000), day(32)).length, 1, 'afresh after 30');
+  same(isLost(enterSteps(save, day(32), 5000), day(32)), false, 'no longer lost once walked');
+});
+
+test('The first day back on a lost land always counts, but is nothing special', () => {
+  const save = walk(Array(20).fill(10000)); // the last steps are on day 19, so 30 days are missed on day 50
+  const back = (n, steps, from = save) => enterSteps(from, day(n), steps);
+  same([1, 2999].map((steps) => growthOn(back(49, steps), 49)), [null, null], 'after 29 missed days the 30% still holds');
+  same([growthOn(back(50, 0), 50), isLost(back(50, 0), day(50))], [null, true], 'no steps are no comeback');
+  const sizes = [1, 2999, 10000, 90000].map((steps) => growthOn(back(50, steps), 50).size);
+  same(sizes, [0.3, 0.3, 1, 3], 'as large as on any other day');
+  for (const steps of [1, 90000]) {
+    const now = back(50, steps);
+    same(landToday(now, day(50)).map((t) => [t.kind, t.village.campfire, t.stage]), [['settlement', true, 'healthy']], 'only a campfire');
+    same([isLost(now, day(50)), sumUp(now, day(50)).streak, sumUp(now, day(50)).away, timeline(now, day(50)).at(-1).few], [false, 1, 0, false]);
+  }
+  same(growthOn(back(51, 100, back(50, 100)), 51), null, 'the day after, the 30% holds again');
+  same(landToday(back(50, 10000, back(50, 100)), day(50))[0].spots, landToday(back(50, 10000), day(50))[0].spots, 'an update moves nothing');
+  // Resting on a lost land changes nothing about it.
+  const rested = pauseToday(save, day(50));
+  same([isLost(rested, day(51)), growthOn(back(51, 100, rested), 51).size], [true, 0.3]);
+  // What the app says and shows.
+  const before = todayOf(save, day(50)), few = todayOf(back(50, 800), day(50));
+  same([before.needed, few.counts, few.beaten, todayOf(save, day(49)).needed], [1, true, false, 3000]);
+  for (const steps of [1, 800, 2999, 10000]) {
+    const plan = planCount(todayOf(back(50, steps), day(50)));
+    same([plan.flame > 0.5, plan.flame < plan.end, plan.plus < Infinity, plan.stepsAt(plan.end)], [true, true, steps >= 10000, steps], `${steps} steps`);
+  }
 });
 
 test('Starting afresh keeps every tile, clears the ruins and lights a campfire', () => {
@@ -227,7 +258,7 @@ test('Starting afresh keeps every tile, clears the ruins and lights a campfire',
 test('On a small land everything fades nearly together', () => {
   const save = walk(Array(5).fill(5000));
   same(stages(save, 7), Array(5).fill('dim'), '2 missed days');
-  same(stages(save, 13), Array(5).fill('weeds'), '8 missed days');
+  same(stages(save, 16), Array(5).fill('weeds'), '11 missed days');
 });
 
 test('Looking at the land changes nothing in the save', () => {
@@ -396,7 +427,7 @@ test('The heartbeat weakens day by day and recovers together with the land', () 
   same([30, 31, 32, 36].map((n) => pulseOf(save, day(n))), [0, 1, 2, 6], 'today is not over yet');
   same(pulseOf(pauseDays(save, 30, 5), day(35)), 0, 'rest does no harm');
   const levels = ['healthy', ...DECAY.stages.map(({ name }) => name)];
-  for (const away of [1, 5, 9, 16, 26]) {
+  for (const away of [1, 5, 9, 10, 14, 19, 20, 26, 29]) {
     let again = save;
     for (let n = 30 + away; n < 34 + away; n++) {
       again = enterSteps(again, day(n), 6000);
@@ -446,7 +477,7 @@ test('Each day keeps its line, and all lines come before one returns', () => {
   same(new Set(words).size, words.length);
   same(Object.entries(MOOD_LINES).map(([, list]) => list.length), [20, 20, 20, 20, 4]);
   // The longer it lasts, the stronger the word.
-  same(timeline(walk([5000]), day(20)).map(({ strength }) => strength), [0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+  same(timeline(walk([5000]), day(23)).map(({ strength }) => strength), [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2]);
 });
 
 test('Today follows the rules', () => {
@@ -546,6 +577,8 @@ test('Today has a sentence for every kind of day', () => {
   same(at(6200), 'You\'ve kept the streak alive by banking at least 3000 steps. It\'s now up to 16.');
   same(at(12000), 'You\'ve banked enough to beat your rolling average of 10000 steps.');
   same([says(walk([200]), 0), says(enterSteps(save, day(17), 5000), 17)], Array(2).fill('That was day one of a new streak.'));
+  same(says(save, 45), 'You need at least 1 step today to start a new streak.', 'on a lost land');
+  same(says(enterSteps(save, day(45), 200), 45), 'That was day one of a new streak.');
   same(says(pauseToday(save, day(15)), 15), 'Today, you rest. Today, you do you.\nThe world can wait.');
 });
 
@@ -567,9 +600,9 @@ test('On a paused day nothing grows and nothing decays', () => {
   same(landToday(rested, day(55)), landToday(save, day(25)), 'healthy after 30 days');
   same(stages(rested, 56).some((stage) => stage === 'dim'), true, 'decay goes on after a missed day');
   // A neglected land stays as it is.
-  const weeds = stages(save, 33);
+  const weeds = stages(save, 36);
   same(weeds.includes('weeds'), true);
-  same(stages(pauseDays(save, 33, 10), 43), weeds, 'neglected');
+  same(stages(pauseDays(save, 36, 10), 46), weeds, 'neglected');
   // What grows afterwards grows as usual.
   same(landToday(enterSteps(rested, day(55), 6000), day(55)).length, 26);
   same(usualSteps(rested, day(55)), 6000, 'the usual does not change');
@@ -1600,6 +1633,26 @@ test('The sea is drawn over its edge without jumps, and parts around every rock'
   if (rocks < 10) throw new Error(`only ${rocks} rocks`);
 });
 
+test('The waterfall of the sea has no gaps, also where its edge bends sharply', () => {
+  let sharp = 0;
+  for (const seed of [115, 150, 217]) { // each had a gap once
+    const save = walk(Array(60).fill(8000), newSave(seed));
+    const { tiles, tileAt, cornersOf, edgePiece } = createLandscape(seed, landToday(save, day(59)), [], save.nature);
+    for (const { x, z, kind } of tiles.values()) {
+      if (kind !== 'sea') continue;
+      [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dz], side) => {
+        if (tileAt(x + dx, z + dz)) return;
+        const [p, q] = [cornersOf(x, z)[side], cornersOf(x, z)[(side + 1) % 4]];
+        const [outX, outZ] = [q[2] - p[2], p[0] - q[0]];
+        const facesUs = (outX + outZ) / Math.hypot(outX, outZ) > -0.2;
+        same(Boolean(edgePiece(x, z, side)), facesUs, 'seed ' + seed + ' at ' + [x, z, side]);
+        if (facesUs && outX * dx + outZ * dz < 0) sharp++;
+      });
+    }
+  }
+  same(sharp >= 3, true, 'sharp bends were tried');
+});
+
 test('The edge of the land flows, without folds, and nothing hangs over it', () => {
   let [turns, count] = [0, 0];
   for (const save of [...years, walk(Array(10).fill(5000), newSave(11))]) {
@@ -1643,6 +1696,34 @@ test('The wind blows to every side over time, turns little within a day, and nev
     if (ways[4] < 60) right++; else if (ways[4] > 120) left++; else towards++;
   }
   if (Math.min(left, right, towards) < 50) throw new Error(`right ${right}, towards us ${towards}, left ${left}`);
+});
+
+test('Every day has cloud shadows of its own, within the limits', () => {
+  const save = walk([5000]);
+  const all = Array.from({ length: 365 }, (_, n) => shadowsOn(save, day(n)));
+  same(shadowsOn(save, day(7)), all[7], 'the same all day');
+  const limits = { dark: [0.38, 0.42], size: [22, 30], speed: [0.6, 2], cover: [0.05, 0.55] };
+  for (const [name, [least, most]] of Object.entries(limits)) {
+    const values = all.map((one) => one[name]).sort((a, b) => a - b);
+    same(values[0] >= least && values.at(-1) <= most, true, name);
+    same(values.at(-1) - values[0] > (most - least) * 0.85, true, name + ' differs from day to day');
+  }
+  const calm = all.filter(({ speed }) => speed < 1.05).length;
+  same(calm > 140 && calm < 240, true, calm + ' calm days');
+});
+
+test('When the app opens, there is some sun and some shade on the land', () => {
+  const save = walk([5000]);
+  let missed = 0;
+  for (let n = 0; n < 60; n++) {
+    const shadows = shadowsOn(save, day(n));
+    const radius = [6, 12, 25][n % 3];
+    const land = Array.from({ length: (radius * 2 + 1) ** 2 }, (_, i) => [i % (radius * 2 + 1) - radius, Math.floor(i / (radius * 2 + 1)) - radius])
+      .filter(([x, z]) => Math.hypot(x, z) <= radius);
+    const share = shareInShade(land, goodStart(land, shadows), shadows);
+    if (share < 0.15 || share > 0.65) missed++;
+  }
+  same(missed <= 3, true, missed + ' of 60 without');
 });
 
 test('Fences follow the ground, and every piece begins where another one ends', () => {

@@ -1,6 +1,6 @@
 // Decides the weather from the steps, chance and the season of the land.
 // No drawing happens here. The same land, day and steps always give the same weather.
-import { AURORA, SEASONS, WEATHER } from './settings.js';
+import { AURORA, CLOUD_SHADOWS, SEASONS, WEATHER } from './settings.js';
 import { advanceTo, dayNumber } from './rules.js';
 import { randomAt } from './world.js';
 import { seasonName, yearAt } from './seasons.js';
@@ -38,6 +38,20 @@ export function blowsAt(save, today, hour) {
   const [from, to] = WEATHER.windWays;
   return from + (to - from) * randomAt(save.seed, day, 0, 235)
     + (randomAt(save.seed, day, Math.floor(hour / WEATHER.hours), 236) * 2 - 1) * WEATHER.windShifts;
+}
+
+// The shadows of clouds on this day, if it is clear: see `CLOUD_SHADOWS` in settings.js.
+export function shadowsOn(save, today) {
+  const luck = (salt) => randomAt(save.seed, dayNumber(today), 0, salt);
+  const between = ([from, to], share) => from + (to - from) * share;
+  const fresh = luck(237) ** 1.8; // a fresh breeze is rarer than a faint one
+  return {
+    dark: between(CLOUD_SHADOWS.dark, luck(238)),
+    size: between(CLOUD_SHADOWS.size, luck(239)),
+    speed: between(CLOUD_SHADOWS.speed, fresh),
+    breeze: between(CLOUD_SHADOWS.breeze, fresh),
+    cover: between(CLOUD_SHADOWS.cover, (luck(240) + luck(241)) / 2),
+  };
 }
 
 // Whether light rises out of the rift tonight, if the sky is clear. A night belongs to the

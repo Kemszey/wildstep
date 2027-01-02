@@ -16,10 +16,10 @@ export const WALKERS = {
     name: 'Patchy',
     about: 'Good weeks, missed days and long breaks',
     steps(day, luck) {
-      // One break of 8 to 36 days in every 100 days, so some lands are lost.
+      // One break of 10 to 38 days in every 100 days, so some lands are lost.
       const block = Math.floor(day / 100);
       const start = 15 + luck(block, 3) * 45;
-      const length = 8 + luck(block, 4) * 28;
+      const length = 10 + luck(block, 4) * 28;
       const place = day - block * 100;
       if (place >= start && place < start + length) return null;
       return luck(day, 1) < 0.3 ? null : between(2500, 11000, luck(day, 2));

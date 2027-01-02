@@ -25,7 +25,8 @@ export const LIFE = {
   blow: { value: new THREE.Vector2(0.8, -0.6) }, // the way it blows, as x and z: see blowsAt in forecast.js
   heave: { value: 0 }, // how high the sea goes, from 0 to 1 in the heaviest storm
   roll: { value: 0 },  // the time of its waves, which hurry in a storm
-  drift: { value: new THREE.Vector2() }, // how far the shadows of clouds have moved
+  drift: { value: new THREE.Vector2() }, // how far the shadows of clouds have moved, in tiles
+  shade: { value: new THREE.Vector3(0, 0.1, 0) }, // those shadows: how dark, one part of their size, and where they begin
 };
 
 // Patches of chance, for snow, water and mist.
@@ -71,10 +72,16 @@ const WEATHER = `${BUMPS}
   }
   uniform float uSnow, uWet, uRain, uGloom, uWind;
   uniform vec2 uDrift, uBlow; // uBlow is the way the wind blows, one tile long
-  float cloudShade(vec2 p) {
-    p = p * 0.17 + uDrift;
-    float n = sin(p.x + 1.7 * sin(p.y * 0.8)) * sin(p.y * 1.1 + 1.3 * sin(p.x * 0.7));
-    return 1.0 - 0.32 * uGloom * smoothstep(0.0, 0.7, n);
+  uniform vec3 uShade;
+  // The shadows of clouds: from chance, in sizes that travel at different speeds, so that each one slowly
+  // changes its shape on the way. They take away more of the warm light than of the blue.
+  vec3 cloudShade(vec2 p) {
+    if (uShade.x < 0.004) return vec3(1.0);
+    vec2 from = (p - uDrift) * uShade.y, slower = (p - uDrift * 0.86) * uShade.y;
+    from += 0.6 * vec2(bumps(from * 0.9 + 40.0), bumps(from * 0.9 + 90.0));
+    float n = 0.95 * bumps(mat2(0.83, 0.56, -0.56, 0.83) * from) + 0.4 * bumps(mat2(0.36, -0.93, 0.93, 0.36) * slower * 2.3 + 30.0)
+      + 0.14 * bumps(mat2(0.95, 0.31, -0.31, 0.95) * slower * 5.1 + 60.0);
+    return 1.0 - uShade.x * smoothstep(uShade.z - 0.05, uShade.z + 0.07, n) * vec3(1.0, 0.95, 0.82);
   }
   // Where snow lies: wide drifts, smaller patches between them, and frayed edges, all from chance and at
   // odd angles. Even waves would show as stripes. Everything is white well before a winter cover (snowLies).
@@ -92,10 +99,10 @@ const WEATHER = `${BUMPS}
   // Fir trees hold snow however steep they are: needles goes from 1 at the foot of each tier to 2 at
   // its tip, and the ends of the branches stay green. It is 0 for everything else.
   vec3 weathered(vec3 colour, vec3 facing, mat4 view, vec2 p, float dark, float needles) {
-    colour *= cloudShade(p) * (1.0 - dark * uWet);
+    colour *= 1.0 - dark * uWet;
     float up = dot(normalize(facing), (view * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
     float lying = snowOn(p);
-    return mix(colour, vec3(0.93, 0.97, 1.0), lying * (needles > 0.5 ? smoothstep(-0.03, 0.03, needles - 1.21 - 0.11 * sin(p.x * 43.0 + needles * 5.0) * sin(p.y * 37.0 + p.x * 9.0)) * smoothstep(-0.1, 0.1, up) : smoothstep(0.3, 0.65, up)) * 0.94);
+    return cloudShade(p) * mix(colour, vec3(0.93, 0.97, 1.0), lying * (needles > 0.5 ? smoothstep(-0.03, 0.03, needles - 1.21 - 0.11 * sin(p.x * 43.0 + needles * 5.0) * sin(p.y * 37.0 + p.x * 9.0)) * smoothstep(-0.1, 0.1, up) : smoothstep(0.3, 0.65, up)) * 0.94);
   }
   // The light of the aurora on the land: strongest at the rift, wandering between green and violet.
   uniform float uAurora, uAuroraTime;
@@ -476,7 +483,7 @@ export function createMaterials() {
   const roofs = COLOURS.roof.map((hex) => new THREE.Color(hex));
   const shared = { uWave: wave, uFront: front, uStarts: starts, uStones: stones, uLeaves: leaves, uOut: out, uQuiet: quiet, uTime: LIFE.time, uNight: LIFE.night, uYear: LIFE.year, uHeave: LIFE.heave, uRoll: LIFE.roll,
     uWindows: LIFE.windows, uFires: LIFE.fires,
-    uSnow: LIFE.snow, uWet: LIFE.wet, uRain: LIFE.rain, uGloom: LIFE.gloom, uWind: LIFE.wind, uDrift: LIFE.drift, uBlow: LIFE.blow, uAurora: LIFE.aurora, uAuroraTime: LIFE.time, uRift: LIFE.rift, uRoofs: { value: roofs } };
+    uSnow: LIFE.snow, uWet: LIFE.wet, uRain: LIFE.rain, uGloom: LIFE.gloom, uWind: LIFE.wind, uDrift: LIFE.drift, uShade: LIFE.shade, uBlow: LIFE.blow, uAurora: LIFE.aurora, uAuroraTime: LIFE.time, uRift: LIFE.rift, uRoofs: { value: roofs } };
 
   const ground = extend(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), shared, ON_GROUND);
   const water = extend(new THREE.MeshLambertMaterial({ vertexColors: true }), shared, {

@@ -2,8 +2,9 @@
 // Tune it with CAMPFIRE in settings.js. It was found on a test page, design/ideas/today-roar.html.
 //
 // Places on the way are shares of the rolling average: the fire lights where a day begins to count (about
-// 0.3), and roars at 1. On the very first day there is no average yet, so then it only lights.
-import { CAMPFIRE } from './settings.js';
+// 0.3), and roars at 1. On the very first day there is no average yet, so then it only lights. On the first
+// day back on a lost land any number counts, so with few steps it lights halfway.
+import { CAMPFIRE, STEPS } from './settings.js';
 import { blend, chance, clamp, colourOf, dot as drawDot, drift, halo, soft } from './canvas.js';
 import { lungs } from './vitals.js';
 
@@ -26,10 +27,10 @@ function speedAt(p, { share, mark, counts, beaten }) {
 
 // What happens when, in seconds, for a day as `todayOf` describes it. `now` gives the place of the number.
 // `flame` and `plus` are the moments of the fire and the roar, or Infinity if there is none.
-export function planCount({ steps, average, needed, first, rested, counts, beaten }) {
+export function planCount({ steps, average, needed, first, afresh, rested, counts, beaten }) {
   const full = first ? steps / 0.6 : average; // the first day: lit halfway, and no roar
   const share = rested || !steps ? 0 : steps / full;
-  const mark = first ? 0.3 : needed / average;
+  const mark = first ? 0.3 : afresh ? Math.min(STEPS.smallShare, share / 2) : needed / average;
   const plan = { rested, share, mark, counts: counts && share > 0, beaten: beaten && share > 0 };
   const total = share && CAMPFIRE.seconds * (0.35 + 0.65 * Math.min(1.35, share));
   // `times[i]` belongs to the place share * i / parts.

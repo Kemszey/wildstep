@@ -1,7 +1,8 @@
 // Draws the weather: rain, snow, clouds and lightning, and how the land gets
 // wet or white. Which weather it is comes from forecast.js.
 import * as THREE from 'three';
-import { COLOURS, SEASONS, WEATHER } from './settings.js';
+import { CLOUD_SHADOWS, COLOURS, SEASONS, WEATHER } from './settings.js';
+import { goodStart, thresholdOf } from './cloudshadows.js';
 import { LIFE } from './materials.js';
 import { glowShape } from './models.js';
 import { sharesOf } from './seasons.js';
@@ -16,7 +17,7 @@ const heaveIn = ({ wind }) => Math.min(1, Math.max(0, (wind - 1) / 1.6));
 // How strong each part should be for a kind of weather. `storm` is how hard the wind
 // drives whatever falls: 0 is straight down, 1 is a roaring storm or a blizzard.
 function partsOf({ kind, strength: s }) {
-  const none = { rain: 0, flakes: 0, cover: 0, wet: 0, gloom: 0, wind: 1, storm: 0, thunder: 0 };
+  const none = { rain: 0, flakes: 0, cover: 0, wet: 0, gloom: 0, wind: 1, storm: 0, thunder: 0, sun: kind === 'clear' ? 1 : 0 };
   return { ...none, ...{
     rain: { rain: 0.12 + 0.88 * s, wet: 0.45 + 0.55 * s, gloom: 0.3 + 0.45 * s, wind: 1 + 0.6 * s, storm: 0.38 * s },
     snow: { flakes: 0.12 + 0.88 * s, cover: 0.45 + 0.55 * s, gloom: 0.08 + 0.37 * s, wind: 1 + 1.8 * s * s, storm: s ** 1.5 },
@@ -309,12 +310,15 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
   for (const { mesh } of [rain, splashes, flakes, veils, ...leaves]) mesh.userData.weather = true;
 
   let places = [];   // [x, height, z] of every tile
+  let ground = [];   // [x, z] of every tile that is not sea
   let radius = 6;
   let shares = [0, 1, 0, 0]; // of the four seasons
   let lively = 1;
   let goal = partsOf({ kind: 'clear', strength: 0 });
   const now = { ...goal };
   let drift = Math.random();
+  let [shadows, shadowsTo, shown] = [null, null, 1]; // of clouds: now, and soon, and how clearly they show
+  let placed = false; // whether those of today have found a place to begin; another one each time the app opens
   let clock = 0;
   let hurried = 0; // how far storms have pushed the waves on
   let nextBolt = 2;
@@ -327,6 +331,7 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
     radius = landscape.radius;
     places = [...landscape.tiles.values()].map(({ x, z, kind }) => [x, landscape.rift.inside(x, z) > 0.3 ? -1.4 : ['water', 'river', 'sea'].includes(kind)
       ? landscape.waterLevel : landscape.cornersOf(x, z).reduce((sum, corner) => sum + corner[1], 0) / 4, z]);
+    ground = [...landscape.tiles.values()].filter(({ kind }) => kind !== 'sea').map(({ x, z }) => [x, z]);
     const reach = Math.ceil(radius) + 1;
     const size = reach * 2 + 1;
     const heights = new Float32Array(size * size).fill(NO_LAND);
@@ -344,8 +349,10 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
   }
 
   // Changes the weather: slowly, or at once when the app opens.
-  function set(weather, season, blows, atOnce = false) {
+  function set(weather, season, blows, newShadows, atOnce = false) {
     goal = partsOf(weather);
+    shadowsTo = newShadows;
+    if (atOnce || !shadows) shadows = newShadows;
     wayTo = blows;
     if (atOnce) turnTo(blows);
     shares = sharesOf(season.year);
@@ -403,7 +410,7 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
     clock += seconds;
     const { storm } = now;
     const gust = 1 + storm * (0.2 * Math.sin(clock * 0.9) + 0.1 * Math.sin(clock * 2.1 + 1));
-    LIFE.wind.value = calm ? 1 : now.wind * gust;
+    LIFE.wind.value = calm ? 1 : now.wind * gust * (1 + (shadows.breeze - 1) * now.sun);
     if (!calm) {
       // The sea needs time to rise, and longer to rest again. It never follows single gusts.
       const high = heaveIn(now);
@@ -411,8 +418,19 @@ export function createWeather({ scene, camera, controls, setMood }, { calm, onTh
       hurried = (hurried + seconds * 0.55 * LIFE.heave.value) % 3600;
       LIFE.roll.value = LIFE.time.value + hurried;
       drift += seconds * 0.006 * now.wind; // never back to 0: each cloud has a speed of its own, and would jump
-      LIFE.drift.value.addScaledVector(WIND, -seconds * 0.07 * now.wind);
+      LIFE.drift.value.addScaledVector(WIND, seconds * shadows.speed * now.wind);
     }
+    // Under a grey sky, and at night, no cloud has a shadow of its own. Those of another day only come once the
+    // old ones are gone: if they changed their size in sight, they would sweep over the land.
+    const isSame = shadows.size === shadowsTo.size;
+    shown = Math.min(1, Math.max(0, shown + (isSame ? 1 : -1) * seconds / CLOUD_SHADOWS.changeSeconds));
+    if (shown === 0) [shadows, placed] = [shadowsTo, false];
+    if (!placed && ground.length) {
+      LIFE.drift.value.copy(goodStart(ground, shadows));
+      placed = true;
+    }
+    const byDay = 1 - THREE.MathUtils.smoothstep(LIFE.night.value, 0.35, 0.9);
+    LIFE.shade.value.set(shadows.dark * now.sun * shown * byDay, 1 / shadows.size, thresholdOf(shadows.cover));
     const flashing = flash > 0.01 ? flash : 0;
     const newMood = `${now.gloom.toFixed(3)} ${flashing.toFixed(3)}`;
     if (newMood !== mood) setMood(now.gloom, flashing);

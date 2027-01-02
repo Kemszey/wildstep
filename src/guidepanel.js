@@ -24,7 +24,7 @@ const PAGES = [
   ] },
   { title: 'NEGLECT', text: [
     'Oh, you\'re leaving already? Fantastic. I\'ll dust off the sensors to make sure they\'re ready to capture the inevitable downfall of your legacy.',
-    ['You\'ll have ', ['time', 'four weeks'], ' to undo the damage you did, bit by bit, but ghost me beyond that and the only thing I\'ll leave you will be bare ground, as aggressively boring as the day we met.'],
+    ['You\'ll have ', ['time', 'thirty days'], ' to undo the damage you did, bit by bit, but ghost me beyond that and the only thing I\'ll leave you will be bare ground, as aggressively boring as the day we met.'],
     'What a dramatic full-circle moment that would be, wouldn\'t you say?',
   ] },
 ];

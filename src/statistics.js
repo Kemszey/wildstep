@@ -1,7 +1,7 @@
 // What the statistics know: totals, averages, streaks. No drawing happens here.
 // Nothing extra is saved: all of it follows from the entries.
 import { DECAY, PAUSE, STATISTICS, STEPS } from './settings.js';
-import { addDays, advanceTo, dayNumber, pausesOn, usualSteps } from './rules.js';
+import { addDays, advanceTo, dayNumber, pausesOn, startsAfresh, usualSteps } from './rules.js';
 
 export const kmOf = (steps) => steps * STATISTICS.metresPerStep / 1000;
 export const entriesUntil = (save, today) => save.entries.filter(({ date }) => date <= today).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -67,13 +67,15 @@ export function isRecord(save, today) {
 }
 
 // Today's steps against the rolling average. `needed` is where a day begins to count, and `beaten` says
-// whether the average was reached. The very first day always counts, and has no average yet.
+// whether the average was reached. The very first day always counts, and has no average yet. The first day
+// back on a lost land (`afresh`) always counts too.
 export function todayOf(save, today) {
   const entry = save.entries.find(({ date }) => date === today);
   const first = !save.entries.some(({ date, growth }) => date < today && growth);
   const [steps, usual] = [entry?.steps ?? 0, usualSteps(save, today)];
   const average = Math.round(usual);
-  const needed = first ? 1 : Math.ceil(usual * STEPS.smallShare);
+  const afresh = !first && startsAfresh(advanceTo(save, today));
+  const needed = first || afresh ? 1 : Math.ceil(usual * STEPS.smallShare);
   const counts = Boolean(entry?.growth);
-  return { steps, average: first ? null : average, needed, first, rested: Boolean(entry?.paused), counts, beaten: !first && counts && steps >= average };
+  return { steps, average: first ? null : average, needed, first, afresh, rested: Boolean(entry?.paused), counts, beaten: !first && counts && steps >= average };
 }

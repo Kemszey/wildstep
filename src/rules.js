@@ -78,8 +78,11 @@ function pickKind(seed, day, nature) {
 
 // After too many missed days nothing can be repaired. The ruins stay until the
 // next walk, which clears them. The land itself is kept, bare, to grow on again.
-function startingPoint({ land, cleared, missed }) {
-  if (missed < DECAY.lostAfter) return { land, cleared };
+export const startsAfresh = ({ missed }) => missed >= DECAY.lostAfter;
+
+function startingPoint(save) {
+  const { land, cleared } = save;
+  if (!startsAfresh(save)) return { land, cleared };
   const tiles = new Map([...cleared, ...land.flatMap((thing) => thing.tiles)].map((tile) => [String(tile), tile]));
   return { land: [], cleared: [...tiles.values()] };
 }
@@ -88,7 +91,9 @@ function growthFor(save, day, steps) {
   if (steps === 0) return null;
   const first = countingBefore(save, day).length === 0;
   const usual = usualSteps(save, day);
-  if (!first && steps < usual * STEPS.smallShare) return null;
+  // The first day back on a lost land always counts, like the very first day. Nothing else is special
+  // about it: what grows, and how large, follows the same rules as on any other day.
+  if (!first && !startsAfresh(save) && steps < usual * STEPS.smallShare) return null;
 
   const already = heldOn(save, day);
   const size = Math.min(GROWTH.largest, Math.max(first ? 1 : GROWTH.smallest, steps / usual));

@@ -365,9 +365,9 @@ export const WEATHER = {
   hours: 3,                // the weather may change this often
   // How likely each kind is depends on the season: see SEASONS.
   coldDays: 3,             // cold comes for this many days at a time
-  drabAfter: 7,            // after this many missed days there is only thin rain or snow
+  drabAfter: 10,           // after this many missed days there is only thin rain or snow
   // Seconds to come and to go.
-  changeSeconds: { cover: [14, 10], wet: [5, 14], other: [4, 4] },
+  changeSeconds: { cover: [14, 10], wet: [5, 14], sun: [6, 4], other: [4, 4] },
   boltGap: [2, 7],         // seconds between bolts in the heaviest storm
   // From the calmest to the wildest weather. Speed is in tiles a second, straight
   // down; slant is how many tiles something blows sideways for each tile it falls.
@@ -388,6 +388,18 @@ export const WEATHER = {
   leavesMost: 260,         // leaves or petals in the air, of each colour
   cloudsMost: 16,
   cloudHeight: 8,
+};
+
+// The shadows of clouds that glide over the land by day, in clear weather. Every day has its own, by chance
+// between these two numbers.
+export const CLOUD_SHADOWS = {
+  dark: [0.38, 0.42],      // how much light they take away
+  size: [22, 30],          // how large they are, in tiles
+  speed: [0.6, 2],         // tiles a second, in a faint and in a fresh breeze. Half of all days stay below 1
+  breeze: [0.8, 1.3],      // how much that same breeze moves trees and smoke, where 1 is the usual wind
+  cover: [0.05, 0.55],     // how much of the land lies in shade; most days are in between
+  atFirst: [0.2, 0.6],     // how much of the land may lie in shade when the app opens
+  changeSeconds: 2,        // when a new day brings others, the old ones fade away and the new ones come
 };
 
 // Strange things. They come with a day's growth, and stay.
@@ -413,17 +425,17 @@ export const SKY = {
 };
 
 export const DECAY = {
-  // Days without a counting entry before each stage. The newest growth
-  // reaches a stage first; the oldest holds out longest.
+  // Days without a counting entry before each stage: a new level every 10 days, and 30 in all, as many
+  // as there are rest days in a year. The newest growth reaches a stage first; the oldest holds out longest.
   stages: [
-    { name: 'dim', newest: 1, oldest: 4 },
-    { name: 'weeds', newest: 7, oldest: 10 },
-    { name: 'ruins', newest: 14, oldest: 20 },
+    { name: 'dim', newest: 1, oldest: 5 },
+    { name: 'weeds', newest: 10, oldest: 14 },
+    { name: 'ruins', newest: 20, oldest: 26 },
   ],
   // On a small land everything fades nearly together. The full difference
   // between newest and oldest needs this many things.
   fullSpread: 20,
-  lostAfter: 28,           // too late to repair: the next walk starts afresh on the same land
+  lostAfter: 30,           // too late to repair: the next walk starts afresh on the same land
 };
 
 // How each stage looks. 1 is full strength, 0 is none.

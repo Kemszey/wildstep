@@ -3,6 +3,7 @@ import { ANOMALIES, NATURE, PLAY, SEA, SEASONS, PLACES } from './settings.js';
 import { describe, natureOf } from './nature.js';
 import { addAnomaly, addDays, isLost, landToday, newSave, usualSteps } from './rules.js';
 import { realDay } from './clock.js';
+import { shadowsOn } from './forecast.js';
 import { prefersCalm } from './scene.js';
 import { NAMES, seasonName, yearAt } from './seasons.js';
 import { WALKERS, liveOneDay } from './walkers.js';
@@ -29,8 +30,8 @@ export function setUpTestPanel({ store, clock }) {
         <legend>Skip days without walking</legend>
         <div class="buttons">
           <button type="button" data-skip="1">1 day</button>
-          <button type="button" data-skip="7">1 week</button>
-          <button type="button" data-skip="28">4 weeks</button>
+          <button type="button" data-skip="10">10 days</button>
+          <button type="button" data-skip="30">30 days</button>
         </div>
       </fieldset>
       <fieldset>
@@ -333,9 +334,11 @@ export function setUpTestPanel({ store, clock }) {
         .map((stage) => [things.filter((t) => t.stage === stage).length, stage])
         .filter(([count]) => count > 0).map(([count, stage]) => `${count} ${stage}`);
       const year = yearAt(save, today);
+      const clouds = shadowsOn(save, today);
       find('.facts').textContent = [
         `Land: ${describe(save.nature)}${save.nature?.since ? `\n  for what grows from ${save.nature.since}` : ''}`,
         `Season: ${seasonName(year)}, day ${Math.floor((year % 1) * SEASONS.days) + 1} of ${SEASONS.days}${season === 'auto' ? '' : ` (showing ${season})`}`,
+        `Shadows of clouds, if clear: ${Math.round(clouds.size)} tiles, ${clouds.speed.toFixed(1)} a second, ${Math.round(clouds.cover * 100)}% in shade`,
         `Days walked: ${save.entries.filter((e) => e.growth).length}`,
         `Usual: ${pretty(usualSteps(save, today))} steps`,
         `Things on the land: ${things.length}`,
